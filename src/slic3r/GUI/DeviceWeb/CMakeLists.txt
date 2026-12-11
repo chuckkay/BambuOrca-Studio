@@ -97,14 +97,15 @@ function(prepare_node_env)
 
         message(STATUS "Extracting Node.js...")
         if(WIN32)
-            execute_process(
-                COMMAND powershell -NoProfile -Command
-                        "Expand-Archive -Path '${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}' -DestinationPath '${NODE_CACHE_DIR}' -Force"
-                WORKING_DIRECTORY "${NODE_CACHE_DIR}"
-                RESULT_VARIABLE extract_result
-                OUTPUT_VARIABLE extract_output
-                ERROR_VARIABLE extract_error
+            # PowerShell's Expand-Archive can fail silently (exit code 0) when CMake
+            # is launched from a pwsh 7 step on GitHub runners, because Windows
+            # PowerShell 5.1 then loads the PowerShell 7 Archive module through
+            # PSModulePath. Use CMake's built-in libarchive extractor instead.
+            file(ARCHIVE_EXTRACT
+                INPUT "${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}"
+                DESTINATION "${NODE_CACHE_DIR}"
             )
+            set(extract_result 0)
         else()
             execute_process(
                 COMMAND tar -xf "${NODE_ARCHIVE_NAME}"
@@ -123,6 +124,10 @@ function(prepare_node_env)
         file(REMOVE "${NODE_CACHE_DIR}/${NODE_ARCHIVE_NAME}")
 
         if(NOT EXISTS "${NODE_EXECUTABLE}")
+            file(GLOB _node_cache_top LIST_DIRECTORIES true "${NODE_CACHE_DIR}/*")
+            file(GLOB _node_cache_sub LIST_DIRECTORIES true "${NODE_CACHE_DIR}/${NODE_BIN_DIR}/*")
+            message(STATUS "Node cache dir ${NODE_CACHE_DIR} contains: ${_node_cache_top}")
+            message(STATUS "Node bin dir ${NODE_CACHE_DIR}/${NODE_BIN_DIR} contains: ${_node_cache_sub}")
             message(FATAL_ERROR "Node.js extraction finished but executable not found: ${NODE_EXECUTABLE}")
         endif()
 
