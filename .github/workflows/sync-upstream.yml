@@ -1,0 +1,91 @@
+# Weekly (and manual) merge of bambulab/BambuStudio master.
+# Bambu Studio's default branch is master. This workflow also updates a local
+# upstream/main ref to that same commit so `git merge upstream/main` matches
+# `git merge upstream/master`.
+# Conflicted files are committed with conflict markers and listed in
+# UPSTREAM_CONFLICTS.md so the pull request shows exactly what to resolve.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Merge bambulab/BambuStudio
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream master
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/bambulab/BambuStudio.git 2>/dev/null || \
+            git remote set-url upstream https://github.com/bambulab/BambuStudio.git
+          git fetch upstream master
+          git update-ref refs/remotes/upstream/master FETCH_HEAD
+          git update-ref refs/remotes/upstream/main FETCH_HEAD
+          echo "conflicts=false" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream master is already contained in this branch."
+            exit 0
+          fi
+          echo "up_to_date=false" >> "$GITHUB_OUTPUT"
+          set +e
+          git merge FETCH_HEAD --no-edit -m "Merge upstream bambulab/BambuStudio master."
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U | tee conflict-files.txt
+            {
+              echo "# Upstream merge conflicts"
+              echo
+              echo "bambulab/BambuStudio master did not merge cleanly."
+              echo "The files below still contain conflict markers. Resolve them, drop this list, and update the pull request."
+              echo
+              echo "Custom fork code is marked with BAMBUORCA comments and described in FORK_NOTES.md."
+              echo
+              sed 's/^/- /' conflict-files.txt
+            } > UPSTREAM_CONFLICTS.md
+            git add -A
+            git commit -m "sync: merge upstream master with conflicts surfaced"
+          fi
+
+      - name: Open pull request
+        if: steps.merge.outputs.up_to_date != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch="sync/upstream-$(date -u +%Y%m%d)"
+          git push --force-with-lease origin "HEAD:refs/heads/${branch}"
+          title="Sync upstream Bambu Studio"
+          if [ "${{ steps.merge.outputs.conflicts }}" = "true" ]; then
+            body="$(printf '%s\n' \
+              'Automated merge of \`bambulab/BambuStudio\` \`master\`.' \
+              '' \
+              '**This merge has conflicts.** They are listed in \`UPSTREAM_CONFLICTS.md\` and left in the files as conflict markers.' \
+              'Resolve those markers before merging the pull request. See \`FORK_NOTES.md\` for the fork seams.')"
+          else
+            body="$(printf '%s\n' \
+              'Automated merge of \`bambulab/BambuStudio\` \`master\`.' \
+              '' \
+              'The merge completed with no conflicts.')"
+          fi
+          existing="$(gh pr list --head "$branch" --base main --json number --jq '.[0].number' || true)"
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          fi

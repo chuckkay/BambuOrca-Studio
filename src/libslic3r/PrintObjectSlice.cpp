@@ -4,6 +4,7 @@
 #include "Layer.hpp"
 #include "MultiMaterialSegmentation.hpp"
 #include "Print.hpp"
+#include "bambuorca/pipeline/BambuOrcaPipeline.hpp"
 #include "ClipperUtils.hpp"
 #include "Interlocking/InterlockingGenerator.hpp"
 #include "Time.hpp"
@@ -1154,6 +1155,12 @@ void PrintObject::slice()
 
     // BBS
     this->set_done(posSlice);
+    // BAMBUORCA: if a slicing-pipeline plugin rewrote slices, refresh the untyped backup
+    // so a later perimeter rebuild does not restore the pre-plugin geometry.
+    if (bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posSlice)) {
+        for (Layer *layer : m_layers)
+            layer->backup_untyped_slices();
+    }
 }
 
 // A nozzle coarser than the finest one on the plate does not print every layer: it covers a whole band of
@@ -2184,6 +2191,9 @@ void PrintObject::slice_volumes(long long *region_split_ms_out, long long *mm_se
     if (! m_layers.empty())
         m_layers.back()->upper_layer = nullptr;
     m_print->throw_if_canceled();
+
+    // BAMBUORCA: Orca "Make overhangs printable", before filament shrink and MMU segmentation.
+    this->apply_conical_overhang();
 
     const bool skip_filament_shrink = should_skip_filament_shrink(*this);
 

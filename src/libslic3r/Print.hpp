@@ -638,6 +638,8 @@ private:
     std::unordered_map<int, std::unordered_map<int,double>> calc_estimated_filament_print_time() const;
 
     void slice_volumes(long long *region_split_ms_out = nullptr, long long *mm_segment_ms_out = nullptr);
+    // BAMBUORCA: Orca "Make overhangs printable" (conical overhang), after slices exist.
+    void apply_conical_overhang();
     //BBS
     ExPolygons _shrink_contour_holes(double contour_delta, double hole_delta, const ExPolygons& polys) const;
     // BBS

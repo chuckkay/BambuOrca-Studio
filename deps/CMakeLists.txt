@@ -343,6 +343,10 @@ list(APPEND _dep_list "dep_Assimp")
 #     list(APPEND _dep_list "dep_FREETYPE")
 # endif ()
 
+# BAMBUORCA: CPython 3.12 used by the local plugin engine. Installed at ${DESTDIR}/libpython.
+include("${CMAKE_CURRENT_LIST_DIR}/python3/python3.cmake")
+list(APPEND _dep_list dep_python3)
+
 add_custom_target(deps ALL DEPENDS ${_dep_list})
 
 # Note: I'm not using any of the LOG_xxx options in ExternalProject_Add() commands

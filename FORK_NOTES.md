@@ -1,0 +1,143 @@
+# BambuOrca-Studio
+
+Fork of [BambuStudio](https://github.com/bambulab/BambuStudio) with two features ported from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) 2.5.x. Printer profiles, including H3C, H2D, and AMS, are the upstream Bambu Studio profiles and are not edited by this fork.
+
+## Upstream pin
+
+| | |
+| --- | --- |
+| Remote | `https://github.com/bambulab/BambuStudio.git` |
+| Default branch | `master` (there is no `upstream/main` on GitHub) |
+| Commit | `58a36385bf78ae1583071c22d962dd5bc1c915c7` |
+| `version.inc` | `02.09.02.62` |
+| Latest release tag at fetch time | `v02.09.02.65` (not the default-branch tip) |
+
+`scripts/setup-upstream.sh` fetches `master` and points both `upstream/master` and `upstream/main` at that commit, so `git merge upstream/main` and `git merge upstream/master` are the same merge.
+
+## Identity (does not replace Bambu Studio)
+
+`cmake/BambuOrcaIdentity.cmake` runs immediately after `version.inc` and overrides only the names. `version.inc` itself stays upstream so version bumps still merge.
+
+| | Bambu Studio | BambuOrca-Studio |
+| --- | --- | --- |
+| Display name / window title | Bambu Studio / BambuStudio | BambuOrca-Studio |
+| wx app name / config directory | `BambuStudio` (`%APPDATA%\BambuStudio`, or `BambuStudioInternal` when internal testing is on) | `BambuOrcaStudio` |
+| Linux config | `~/.config/BambuStudio` | `~/.config/BambuOrcaStudio` |
+| Unix CLI name | `bambu-studio` | `bambuorca-studio` |
+| Windows GUI exe | `BambuStudio.exe` | `BambuOrca-Studio.exe` |
+| Install folder (NSIS) | Bambu Studio's own folder | `%ProgramFiles%\BambuOrca-Studio` |
+
+Release builds should pass `-DBBL_INTERNAL_TESTING=0` (the Windows workflow does). Internal testing appends `Internal` to the config directory; with the new app key that is `BambuOrcaStudioInternal`, still separate from Bambu Studio.
+
+CMake target names (`BambuStudio`, `libslic3r`, `libslic3r_gui`) are unchanged so upstream build scripts keep matching.
+
+## Where the fork code lives
+
+New files, not edits of upstream:
+
+- `cmake/BambuOrcaIdentity.cmake` — names
+- `cmake/BambuOrcaPlugins.cmake` — embedded CPython + pybind11, GUI source list
+- `src/bambuorca/overhangs/` — conical overhang algorithm
+- `src/bambuorca/pipeline/` — function-pointer seams the slicer calls
+- `src/bambuorca/gui/` — local plugin manager dialog
+- `src/slic3r/plugin/` — OrcaSlicer 2.5.3 plugin engine (see below)
+- `src/libslic3r/LifecycleEvents.hpp` — copied with the plugin engine
+- `deps/python3/` — CPython 3.12.13 dependency script from OrcaSlicer
+- `deps_src/pybind11/` — pybind11 headers from OrcaSlicer 2.5.3
+- `src/slic3r/Utils/BoostProcessCompat.hpp` — Boost.Process v1/v2 include switch
+- `.github/workflows/windows-build.yml`
+- `.github/workflows/sync-upstream.yml`
+
+Upstream files that this fork touches are marked with a `BAMBUORCA` comment at the edit. Those are the conflict sites on the next upstream merge:
+
+- `CMakeLists.txt`, `src/CMakeLists.txt`, `src/slic3r/CMakeLists.txt`, `src/libslic3r/CMakeLists.txt`, `deps/CMakeLists.txt`
+- `src/libslic3r/libslic3r.h` (`#ifndef` around the display-name macros)
+- `src/libslic3r/PrintConfig.hpp`, `PrintConfig.cpp`, `Preset.cpp`, `Print.hpp`, `Print.cpp`, `PrintObject.cpp`, `PrintObjectSlice.cpp`, `Layer.cpp`, `GCode/PostProcessor.cpp`
+- `src/slic3r/GUI/Tab.cpp`, `ConfigManipulation.cpp`, `MainFrame.cpp`, `GUI_App.cpp`
+
+Do not reformat those files. Keep the `BAMBUORCA` blocks small and re-apply them if an upstream hunk overlaps.
+
+## Make overhangs printable
+
+Ported from OrcaSlicer `PrintObject::apply_conical_overhang` (present in 2.5.0 and unchanged in logic through 2.5.3). After layer slices exist and before filament-shrink compensation and MMU segmentation, each layer grows to cover the layer above inset by `tan(angle) * layer_height`. Base holes smaller than the hole-area setting, and fully covered by the layer above, are cut back out so they are not sealed.
+
+Quality > Overhangs shows:
+
+- Make overhangs printable
+- Maximum angle (default 55°, 90° leaves the mesh alone)
+- Hole area (mm², 0 fills every base hole)
+- Detect overhang wall (existing Bambu setting, moved out of Quality > Advanced)
+
+Turning the feature on asks for confirmation because it changes the model outline. Angle and hole size stay disabled until the feature is on. Changing any of the three keys invalidates slicing (`posSlice`).
+
+Not ported from Orca's Overhangs group, because their slicing code is separate and is not in this fork: extra perimeters on overhangs, reverse on even, unsupported walls last. Detect-overhang speed tuning that Bambu Studio already has is unchanged.
+
+## Python plugins (local side-load)
+
+Source is OrcaSlicer tag `v2.5.3` (`40c05129f566f3aef354ef4f9a6b3761fc678365`), which contains the 2.5.0 plugin system and later fixes. The PRs that landed that system are:
+
+| PR | What it is |
+| --- | --- |
+| 14530 | Python plugin engine |
+| 14776 | Loader / manager refactor |
+| 14721 | Host API split (slicing pipeline capability) |
+| 14746 | Per-plugin config |
+| 14944 | Config actually applied; config UI |
+| 14862 | Follow-up in the same series |
+| 16070, 16473, 16552, 17285 | Later fixes included by taking the v2.5.3 tree rather than replaying each patch |
+
+Orca's history between those PRs and v2.5.3 is the follow-up set. Replaying each PR onto Bambu Studio does not work; the two trees diverged, so the v2.5.3 plugin directory is vendored and the Bambu call sites are the `BAMBUORCA` hooks.
+
+What works:
+
+- Embedded CPython 3.12 when dependencies have been built (`dep_python3` → `<dep-root>/libpython`).
+- Discovery and install of local `.py` plugins under the fork config directory `bambuorca_plugins/` (not Orca's `orca_plugins`, and not inside Bambu Studio's config folder).
+- Plugins menu: install a file, load, unload, remove, rescan.
+- Loaded slicing-pipeline plugins run at slice, perimeters, prepare-infill, infill, ironing, support, overhang-for-lift, wipe tower, skirt/brim, and after classic G-code post-process scripts.
+- `orca.host.ui.message`, notifications, and a simple progress dialog.
+
+Orca Cloud hub is disabled. `CloudPluginService` never contacts the network. Subscribe, download, and "open in the hub" report that local side-load is the only install path. `is_signed_in` in `app_info` is always false. Bambu Lab account login, the Bambu network plugin, H3C / H2D / AMS, and device pages are the upstream code.
+
+Not ported, on purpose:
+
+- Orca Cloud catalog, account login, and subscribed-plugin sync.
+- Orca printer-agent plugins (`IPrinterAgent`). Bambu's own network plugin still talks to the printer.
+- HTML plugin windows, dock panels, and extra main-frame pages (`LazyPage` / `WebPanel` do not exist in Bambu Studio). `create_window` and `create_dock_panel` raise `RuntimeError`.
+- Orca's preset "plugins" picker. Every loaded, enabled slicing-pipeline capability runs; there is no per-preset capability checklist.
+- Steps Orca fires but Bambu Studio does not compute: curled-extrusion estimate, Z contouring, path simplify. The Python enum values exist so plugins can name them; they are never called.
+- Resource-texture packs are not wired into Bambu's texture library.
+
+`BAMBUORCA_PYTHON_PLUGINS` defaults to ON and turns itself OFF, with a CMake status line, when `<dep-root>/libpython` is missing. The rest of the slicer still configures. Rebuild deps and reconfigure to turn plugins back on.
+
+## Merging upstream
+
+```sh
+./scripts/setup-upstream.sh
+git fetch upstream master
+git merge upstream/master
+```
+
+If it conflicts, the markers will be in the files listed above. Prefer keeping upstream printer profiles and the upstream body of a function, then re-apply the `BAMBUORCA` block. `.github/workflows/sync-upstream.yml` does this weekly and opens a pull request. A conflicted merge is still pushed: `UPSTREAM_CONFLICTS.md` lists the files, and the conflict markers stay in the branch until someone resolves them.
+
+## Windows build
+
+On GitHub Actions: Actions → Windows build → Run workflow. It also runs on tags `v*` / `V*`.
+
+The job needs Visual Studio 2026 (the generator upstream uses: `Visual Studio 18 2026`), NSIS, and a full dependency build the first time. Artifacts:
+
+- `BambuOrca-Studio_Windows_x64_V<version>_portable.zip`
+- `BambuOrca-Studio_Windows_x64_V<version>_Setup.exe`
+
+Locally, from a Visual Studio 2026 x64 developer prompt, matching `.github/workflows/windows-build.yml`:
+
+```bat
+cmake -S deps -B deps\build -G "Visual Studio 18 2026" -A x64 -DDESTDIR="./BambuStudio_dep" -DCMAKE_BUILD_TYPE=Release -DDEP_DEBUG=OFF
+cmake --build deps\build --config Release -- /m
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0 -DBAMBUORCA_PYTHON_PLUGINS=ON -DCMAKE_PREFIX_PATH="%CD%\deps\build\BambuStudio_dep\usr\local" -DCMAKE_INSTALL_PREFIX="%CD%\install-dir" -DCMAKE_BUILD_TYPE=Release -DWIN10SDK_PATH="C:/Program Files (x86)/Windows Kits/10/Include/10.0.22000.0"
+cmake --build build --config Release --target install -- /m
+makensis /DINSTALL_PAYLOAD="%CD%\install-dir" /DOUTFILE=BambuOrca-Studio-Setup.exe scripts\nsis\BambuOrca-Studio.nsi
+```
+
+`version.inc` is still the upstream version string. The Windows workflow reads it for the artifact name.
+
+An example slicing plugin from Orca is at `sandboxes/bambuorca_inset_plugin_example.py`. Install it from the Plugins menu after a build that found bundled Python.

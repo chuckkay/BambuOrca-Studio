@@ -843,6 +843,9 @@ if (UNIX AND NOT APPLE)
     )
 endif ()
 
+# BAMBUORCA: local plugin engine and the plugins dialog.
+bambuorca_attach_gui_sources()
+
 # MSVC+Ninja embeds debug info in every object (/Z7, see top-level CMakeLists),
 # which pushes a static libslic3r_gui.lib past the 4 GB .lib format limit
 # (LNK1248). An OBJECT library hands the objects straight to the linker and
@@ -895,6 +898,10 @@ endif ()
 target_link_libraries(libslic3r_gui libslic3r cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi
     ${HPDF_LIBRARY}
     ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto)
+if (BAMBUORCA_PYTHON_PLUGINS)
+    target_link_libraries(libslic3r_gui pybind11::embed)
+    target_include_directories(libslic3r_gui PRIVATE "${CMAKE_BINARY_DIR}/bambuorca_generated")
+endif()
 #target_link_libraries(libslic3r_gui libslic3r cereal imgui imguizmo minilzo GLEW::GLEW OpenGL::GL hidapi libcurl OpenSSL::SSL OpenSSL::Crypto ${wxWidgets_LIBRARIES} glfw)
 
 if (MSVC)

@@ -2,9 +2,16 @@
 #define _libslic3r_h_
 
 #include "libslic3r_version.h"
+// BAMBUORCA: cmake/BambuOrcaIdentity.cmake defines these for the fork build.
+#ifndef SLIC3R_APP_FULL_NAME
 #define SLIC3R_APP_FULL_NAME "Bambu Studio"
+#endif
+#ifndef GCODEVIEWER_APP_NAME
 #define GCODEVIEWER_APP_NAME "BambuStudio G-code Viewer"
+#endif
+#ifndef GCODEVIEWER_APP_KEY
 #define GCODEVIEWER_APP_KEY  "BambuStudioGcodeViewer"
+#endif
 #define GCODEVIEWER_BUILD_ID std::string("BambuStudio G-code Viewer-") + std::string(SLIC3R_VERSION) + std::string("-RC")
 
 // this needs to be included early for MSVC (listing it in Build.PL is not enough)

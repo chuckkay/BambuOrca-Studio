@@ -18,6 +18,8 @@ endif()
 project(BambuStudio)
 
 include("version.inc")
+# BAMBUORCA: fork display name, config directory, and binary name.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BambuOrcaIdentity.cmake")
 include(GNUInstallDirs)
 include(CMakeDependentOption)
 
@@ -874,6 +876,9 @@ function(bambustudio_copy_sos target config postfix output_sos)
     )
 endfunction()
 
+# BAMBUORCA: local Python plugin engine (no-ops when bundled CPython is absent).
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BambuOrcaPlugins.cmake")
+
 # libslic3r, BambuStudio GUI and the BambuStudio executable.
 add_subdirectory(src)
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT BambuStudio_app_gui)
@@ -896,7 +901,7 @@ if(SLIC3R_BUILD_TESTS)
 endif()
 
 if (NOT WIN32 AND NOT APPLE)
-    set(SLIC3R_APP_CMD "bambu-studio")
+    set(SLIC3R_APP_CMD "${BAMBUORCA_APP_CMD}")
     configure_file(${LIBDIR}/platform/unix/build_appimage.sh.in ${CMAKE_CURRENT_BINARY_DIR}/build_appimage.sh @ONLY)
 endif()
 

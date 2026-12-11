@@ -1,6 +1,7 @@
 #include "Exception.hpp"
 #include "AdaptiveLayerMerge.hpp"
 #include "Print.hpp"
+#include "bambuorca/pipeline/BambuOrcaPipeline.hpp"
 #include "BoundingBox.hpp"
 #include "ClipperUtils.hpp"
 #include "ElephantFootCompensation.hpp"
@@ -644,6 +645,7 @@ void PrintObject::make_perimeters()
         BOOST_LOG_TRIVIAL(debug) << "Recrod cooling_node id for each extrusion in parallel - end";
     }
     this->set_done(posPerimeters);
+    bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posPerimeters);
 
     if (record_wall_time)
         (*m_print->m_slice_time)[TIME_WALL] +=
@@ -1067,6 +1069,7 @@ void PrintObject::prepare_infill()
 #endif /* SLIC3R_DEBUG_SLICE_PROCESSING */
 
     this->set_done(posPrepareInfill);
+    bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posPrepareInfill);
 
     if (record_prepare_infill_time)
         (*m_print->m_slice_time)[TIME_PREPARE_INFILL] +=
@@ -1240,6 +1243,7 @@ void PrintObject::infill()
         ### $_->fill_surfaces->clear for map @{$_->regions}, @{$object->layers};
         */
         this->set_done(posInfill);
+        bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posInfill);
 
         if (record_infill_generate_time)
             (*m_print->m_slice_time)[TIME_INFILL_GENERATE] +=
@@ -1264,6 +1268,7 @@ void PrintObject::ironing()
         m_print->throw_if_canceled();
         BOOST_LOG_TRIVIAL(debug) << "Ironing in parallel - end";
         this->set_done(posIroning);
+        bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posIroning);
     }
 }
 
@@ -1325,6 +1330,7 @@ void PrintObject::detect_overhangs_for_lift()
             }
         });
         this->set_done(posDetectOverhangsForLift);
+        bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posDetectOverhangsForLift);
     }
 }
 
@@ -1369,6 +1375,7 @@ void PrintObject::generate_support_material()
                 this->warn_uncovered_overhangs();
         }
         this->set_done(posSupportMaterial);
+        bambuorca_fire_pipeline_step(*m_print, this, SlicingPipelineStepPlugin::posSupportMaterial);
     }
 }
 
@@ -1633,7 +1640,11 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "support_top_z_distance"
             || opt_key == "support_bottom_z_distance"
             || opt_key == "xy_hole_compensation"
-            || opt_key == "xy_contour_compensation") {
+            || opt_key == "xy_contour_compensation"
+            // BAMBUORCA: conical overhang rewrites layer slices.
+            || opt_key == "make_overhang_printable"
+            || opt_key == "make_overhang_printable_angle"
+            || opt_key == "make_overhang_printable_hole_size") {
             steps.emplace_back(posSlice);
         } else if (opt_key == "enable_support") {
             steps.emplace_back(posSupportMaterial);

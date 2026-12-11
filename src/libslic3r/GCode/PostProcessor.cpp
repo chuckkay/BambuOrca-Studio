@@ -1,4 +1,5 @@
 #include "PostProcessor.hpp"
+#include "bambuorca/pipeline/BambuOrcaPipeline.hpp"
 
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/format.hpp"
@@ -238,11 +239,13 @@ void gcode_add_line_number(const std::string& path, const DynamicPrintConfig& co
 bool run_post_process_scripts(std::string &src_path, bool make_copy, const std::string &host, std::string &output_name, const DynamicPrintConfig &config)
 {
     const auto *post_process = config.opt<ConfigOptionStrings>("post_process");
-    if (// likely running in SLA mode
-        post_process == nullptr || 
-        // no post-processing script
-        post_process->values.empty())
+    if (post_process == nullptr)
         return false;
+    // BAMBUORCA: slicing-pipeline plugins still see the exported file when no classic script is set.
+    if (post_process->values.empty()) {
+        bambuorca_fire_gcode_post_process(src_path, host, output_name, config);
+        return false;
+    }
 
     std::string path;
     if (make_copy) {
@@ -372,6 +375,7 @@ bool run_post_process_scripts(std::string &src_path, bool make_copy, const std::
         throw;
     }
 
+    bambuorca_fire_gcode_post_process(path, host, output_name, config);
     src_path = std::move(path);
     return true;
 }

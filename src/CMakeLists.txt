@@ -154,8 +154,8 @@ endif (MINGW)
 
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
-    set_target_properties(BambuStudio PROPERTIES OUTPUT_NAME "bambu-studio")
-    set(SLIC3R_APP_CMD "bambu-studio")
+    set_target_properties(BambuStudio PROPERTIES OUTPUT_NAME "${BAMBUORCA_APP_CMD}")
+    set(SLIC3R_APP_CMD "${BAMBUORCA_APP_CMD}")
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/platform/unix/BuildLinuxImage.sh.in ${CMAKE_CURRENT_BINARY_DIR}/BuildLinuxImage.sh @ONLY)
 endif ()
 
@@ -361,3 +361,8 @@ else ()
         install(DIRECTORY "${_bbl_dsym_install}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif ()
 endif ()
+
+# BAMBUORCA: Windows GUI executable name, so it does not sit next to a stock Bambu Studio binary.
+if (TARGET BambuStudio_app_gui)
+    set_target_properties(BambuStudio_app_gui PROPERTIES OUTPUT_NAME "BambuOrca-Studio")
+endif()

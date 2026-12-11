@@ -77,6 +77,7 @@
 #include "libslic3r/I18N.hpp"
 #include "libslic3r/Log.hpp"
 #include "libslic3r/PresetBundle.hpp"
+#include "bambuorca/gui/BambuOrcaPluginsDialog.hpp"
 #include "libslic3r/Thread.hpp"
 #include "libslic3r/miniz_extension.hpp"
 #include "libslic3r/Utils.hpp"
@@ -1696,6 +1697,7 @@ void GUI_App::shutdown()
     }
 
     if (m_is_recreating_gui) return;
+    bambuorca::shutdown_local_plugins();
     set_closing(true);
     if (m_home_gl_timer.IsRunning())
         m_home_gl_timer.Stop();
@@ -2769,6 +2771,8 @@ void GUI_App::init_app_config()
 {
 	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
     SetAppName(SLIC3R_APP_KEY);
+    // BAMBUORCA: window title / taskbar name. Config dir follows SetAppName (SLIC3R_APP_KEY).
+    SetAppDisplayName(SLIC3R_APP_NAME);
 //	SetAppName(SLIC3R_APP_KEY "-alpha");
 //  SetAppName(SLIC3R_APP_KEY "-beta");
 //	SetAppDisplayName(SLIC3R_APP_NAME);
@@ -4009,6 +4013,7 @@ bool GUI_App::on_init_inner()
         }
     });
 
+    bambuorca::initialize_local_plugins();
     m_initialized = true;
 
     flush_logs();

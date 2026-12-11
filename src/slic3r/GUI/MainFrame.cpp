@@ -45,6 +45,7 @@
 // BBS
 #include "PartPlate.hpp"
 #include "Preferences.hpp"
+#include "bambuorca/gui/BambuOrcaPluginsDialog.hpp"
 #include "Widgets/ProgressDialog.hpp"
 #include "BindDialog.hpp"
 #include "../Utils/MacDarkMode.hpp"
@@ -1344,9 +1345,8 @@ void MainFrame::update_title()
 #ifdef __WINDOWS__
     if (m_topbar)
         m_topbar->SetTitle(title);
-    // Also reflect the "*" in the window/taskbar title, which set_project_name builds
-    // as "<name> - BambuStudio".
-    SetTitle(title + " - BambuStudio");
+    // BAMBUORCA: "<project> - BambuOrca-Studio", from SLIC3R_APP_NAME.
+    SetTitle(title + " - " + SLIC3R_APP_NAME);
 #else
     SetTitle(title);
 #ifdef __APPLE__
@@ -3839,6 +3839,10 @@ void MainFrame::init_menubar_as_editor()
             }
         },
         "", nullptr, []() { return true; }, this, 1);
+    append_menu_item(
+        parent_menu, wxID_ANY, _L("Plugins..."), _L("Side-load and manage local Python plugins"),
+        [this](wxCommandEvent &) { bambuorca::show_plugins_dialog(this); },
+        "", nullptr, []() { return true; }, this, 2);
     //parent_menu->Insert(1, preference_item);
 #endif
     // Help menu
@@ -3873,6 +3877,10 @@ void MainFrame::init_menubar_as_editor()
                 });
             }
         },
+        "", nullptr, []() { return true; }, this);
+    append_menu_item(
+        m_topbar->GetTopMenu(), wxID_ANY, _L("Plugins..."), _L("Side-load and manage local Python plugins"),
+        [this](wxCommandEvent &) { bambuorca::show_plugins_dialog(this); },
         "", nullptr, []() { return true; }, this);
     //m_topbar->AddDropDownMenuItem(preference_item);
     //m_topbar->AddDropDownMenuItem(printer_item);

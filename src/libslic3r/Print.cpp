@@ -1,5 +1,6 @@
 #include "Exception.hpp"
 #include "Print.hpp"
+#include "bambuorca/pipeline/BambuOrcaPipeline.hpp"
 #include "AdaptiveLayerMerge.hpp"
 #include "BoundingBox.hpp"
 #include "Brim.hpp"
@@ -2583,6 +2584,7 @@ void Print::process(std::unordered_map<std::string, long long>* slice_time, bool
             (*slice_time)[TIME_WIPE_TOWER] +=
                 Slic3r::Utils::get_current_milliseconds_time_monotonic() - wipe_tower_begin_time;
         this->set_done(psWipeTower);
+        bambuorca_fire_pipeline_step(*this, nullptr, SlicingPipelineStepPlugin::psWipeTower);
     }
 
     if (this->has_wipe_tower()) {
@@ -2762,6 +2764,7 @@ void Print::process(std::unordered_map<std::string, long long>* slice_time, bool
 
         this->finalize_first_layer_convex_hull();
         this->set_done(psSkirtBrim);
+        bambuorca_fire_pipeline_step(*this, nullptr, SlicingPipelineStepPlugin::psSkirtBrim);
 
         if (slice_time) {
             end_time = Slic3r::Utils::get_current_milliseconds_time_monotonic();

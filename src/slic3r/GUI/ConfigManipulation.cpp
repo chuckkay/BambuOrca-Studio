@@ -842,6 +842,13 @@ void ConfigManipulation::apply_null_fff_config(DynamicPrintConfig *config, std::
 void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, int variant_index, const bool is_global_config)
 {
     bool have_perimeters = config->opt_int("wall_loops") > 0;
+    // BAMBUORCA: angle and hole size apply only while "Make overhangs printable" is on.
+    if (config->has("make_overhang_printable")) {
+        const bool have_make_overhang_printable = config->opt_bool("make_overhang_printable");
+        toggle_line("make_overhang_printable_angle", have_make_overhang_printable);
+        toggle_line("make_overhang_printable_hole_size", have_make_overhang_printable);
+    }
+
     for (auto el : { "ensure_vertical_shell_thickness", "detect_thin_wall", "detect_overhang_wall",
                     "seam_position","seam_placement_away_from_overhangs","seam_embedded_headroom","seam_gap","wipe_speed", "wall_sequence", "outer_wall_line_width",
                     "inner_wall_speed", "outer_wall_speed","small_perimeter_speed", "small_perimeter_threshold" })

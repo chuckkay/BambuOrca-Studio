@@ -539,6 +539,14 @@ if (APPLE)
         )
 endif ()
 
+# BAMBUORCA: overhang reduction and the slicing-pipeline hook seam.
+list(APPEND lisbslic3r_sources
+    ../bambuorca/overhangs/MakeOverhangsPrintable.cpp
+    ../bambuorca/overhangs/MakeOverhangsPrintable.hpp
+    ../bambuorca/pipeline/BambuOrcaPipeline.cpp
+    ../bambuorca/pipeline/BambuOrcaPipeline.hpp
+)
+
 add_library(libslic3r STATIC ${lisbslic3r_sources}
     "${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h"
     "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cpp"
@@ -703,7 +711,7 @@ endif ()
 encoding_check(libslic3r)
 
 target_compile_definitions(libslic3r PUBLIC -DUSE_TBB -DTBB_USE_CAPTURED_EXCEPTION=0)
-target_include_directories(libslic3r PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/TextureToColor PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(libslic3r PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/TextureToColor ${CMAKE_SOURCE_DIR}/src PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(libslic3r PUBLIC ${EXPAT_INCLUDE_DIRS})
 
 # Find the OCCT and related libraries.

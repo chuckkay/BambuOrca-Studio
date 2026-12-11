@@ -1,0 +1,125 @@
+# Windows x64 portable ZIP and NSIS installer for BambuOrca-Studio.
+# Builds the same dependency prefix Bambu Studio uses, plus the bundled CPython
+# the local plugin engine needs, then the application.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+      - "V*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deps:
+    name: Windows deps
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: false
+
+      - name: Cache dependency prefix
+        id: cache_deps
+        uses: actions/cache@v4
+        with:
+          path: deps/build/BambuStudio_dep
+          key: windows-x64-bambuorca-deps-${{ hashFiles('deps/**', 'cmake/BambuOrcaPlugins.cmake') }}
+
+      - name: Install build tools
+        if: steps.cache_deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install strawberryperl --no-progress
+          choco install pkgconfiglite --no-progress
+
+      - name: Configure and build dependencies
+        if: steps.cache_deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path deps\build | Out-Null
+          cmake -S deps -B deps\build -G "Visual Studio 18 2026" -A x64 `
+            -DDESTDIR="./BambuStudio_dep" -DCMAKE_BUILD_TYPE=Release -DDEP_DEBUG=OFF
+          cmake --build deps\build --config Release -- /m
+
+  build:
+    name: Windows x64 app
+    needs: deps
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: false
+
+      - name: Restore dependency prefix
+        uses: actions/cache@v4
+        with:
+          path: deps/build/BambuStudio_dep
+          key: windows-x64-bambuorca-deps-${{ hashFiles('deps/**', 'cmake/BambuOrcaPlugins.cmake') }}
+
+      - name: Install packaging tools
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress
+          choco install pkgconfiglite --no-progress
+
+      - name: Setup MSVC
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure and build BambuOrca-Studio
+        shell: pwsh
+        run: |
+          $sdk = "C:/Program Files (x86)/Windows Kits/10/Include/10.0.22000.0"
+          cmake -S . -B build -G "Visual Studio 18 2026" -A x64 `
+            -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0 `
+            -DBAMBUORCA_PYTHON_PLUGINS=ON `
+            -DCMAKE_PREFIX_PATH="${{ github.workspace }}\deps\build\BambuStudio_dep\usr\local" `
+            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\install-dir" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DWIN10SDK_PATH="$sdk"
+          cmake --build build --config Release --target install -- /m
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $text = Get-Content version.inc -Raw
+          if ($text -match 'set\(SLIC3R_VERSION "(.*?)"\)') { $ver = $matches[1] } else { $ver = "unknown" }
+          "ver=$ver" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+
+      - name: Pack portable ZIP
+        shell: pwsh
+        run: |
+          $name = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_portable.zip"
+          Compress-Archive -Path "${{ github.workspace }}\install-dir\*" -DestinationPath $name
+          "zip=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $out = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
+          makensis /DINSTALL_PAYLOAD="${{ github.workspace }}\install-dir" /DOUTFILE="$out" scripts\nsis\BambuOrca-Studio.nsi
+          "setup=$out" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_portable
+          path: ${{ github.workspace }}\${{ env.zip }}
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup
+          path: ${{ github.workspace }}\${{ env.setup }}

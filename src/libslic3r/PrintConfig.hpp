@@ -1180,6 +1180,9 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionEnum<TopOneWallType>, top_one_wall_type))
     ((ConfigOptionPercent,            top_area_threshold))
     ((ConfigOptionBool,               only_one_wall_first_layer))
+    // BAMBUORCA: Orca "Make overhangs printable" angle and hole size (object scope).
+    ((ConfigOptionFloat,              make_overhang_printable_angle))
+    ((ConfigOptionFloat,              make_overhang_printable_hole_size))
     // OrcaSlicer
     ((ConfigOptionPercent,            seam_gap))
     ((ConfigOptionPercent,            wipe_speed))
@@ -1332,6 +1335,8 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionBool,                 embedding_wall_into_infill))
     ((ConfigOptionBool,                 alternate_extra_wall))
     ((ConfigOptionBool,                 interlocking_beam))
+    // BAMBUORCA: per-region switch for "Make overhangs printable".
+    ((ConfigOptionBool,                 make_overhang_printable))
 )
 
 // Effective wall loop count for a layer. Spiral vase ignores alternate_extra_wall.

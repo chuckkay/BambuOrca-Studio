@@ -2173,6 +2173,19 @@ void Tab::on_value_change(const std::string& opt_key, const boost::any& value)
 
     // BBS: 用户在 UI 上主动开启支撑时，联动开启识别悬空外墙（辅助体验，配合支撑可改善打印效果）。
     // preset 切换 / 3MF 加载走 Field::set_value(value, false) 不会进入本回调，已存值不会被覆盖。
+    // BAMBUORCA: enabling conical overhang changes the model. Confirm before keeping it on.
+    if (opt_key == "make_overhang_printable" && m_config->opt_bool("make_overhang_printable")) {
+        const wxString msg =
+            _L("Enabling this option will modify the model's shape. If your print requires precise dimensions or is part of an assembly, check that the change still fits.")
+            + "\n\n" + _L("Enable make overhangs printable?");
+        MessageDialog dialog(wxGetApp().plater(), msg, _L("BambuOrca-Studio"), wxICON_WARNING | wxYES_NO | wxNO_DEFAULT);
+        if (dialog.ShowModal() != wxID_YES) {
+            DynamicPrintConfig new_conf = *m_config;
+            new_conf.set_key_value("make_overhang_printable", new ConfigOptionBool(false));
+            m_config_manipulation.apply(m_config, &new_conf);
+        }
+    }
+
     if (opt_key == "enable_support" && boost::any_cast<bool>(value)) {
         if (!m_config->opt_bool("detect_overhang_wall")) {
             DynamicPrintConfig new_conf = *m_config;
@@ -3168,6 +3181,13 @@ void TabPrint::build()
         optgroup->append_single_option_line("min_bead_width");
         optgroup->append_single_option_line("min_feature_size");
 
+        // BAMBUORCA: Orca Quality > Overhangs. detect_overhang_wall moves here from Advanced.
+        optgroup = page->new_optgroup(L("Overhangs"), L"param_overhang");
+        optgroup->append_single_option_line("make_overhang_printable");
+        optgroup->append_single_option_line("make_overhang_printable_angle");
+        optgroup->append_single_option_line("make_overhang_printable_hole_size");
+        optgroup->append_single_option_line("detect_overhang_wall","parameter/quality-advance-settings");
+
         optgroup = page->new_optgroup(L("Advanced"), L"param_advanced");
         optgroup->append_single_option_line("wall_sequence","parameter/quality-advance-settings");
         optgroup->append_single_option_line("is_infill_first","parameter/quality-advance-settings");
@@ -3180,7 +3200,6 @@ void TabPrint::build()
         optgroup->append_single_option_line("top_one_wall_type","parameter/quality-advance-settings");
         optgroup->append_single_option_line("top_area_threshold","parameter/quality-advance-settings");
         optgroup->append_single_option_line("only_one_wall_first_layer","parameter/quality-advance-settings");
-        optgroup->append_single_option_line("detect_overhang_wall","parameter/quality-advance-settings");
         optgroup->append_single_option_line("smooth_speed_discontinuity_area","parameter/quality-advance-settings");
         optgroup->append_single_option_line("smooth_coefficient","parameter/quality-advance-settings");
         optgroup->append_single_option_line("reduce_crossing_wall","parameter/quality-advance-settings");
