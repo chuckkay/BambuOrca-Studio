@@ -485,6 +485,8 @@ public:
     std::string logo_name() const { return is_editor() ? "BambuOrca-Studio" : "BambuOrca-Studio"; }
 
     bool is_closing() const { return m_is_closing.load(std::memory_order_acquire); }
+    // BAMBUORCA: called by the plugin engine after a stored plugin permission changes.
+    void notify_plugin_permissions_changed(const std::string& plugin_key);
     void set_closing(bool closing) { m_is_closing.store(closing, std::memory_order_release); }
 
     bool     show_3d_navigator() const { return app_config->get_bool("show_3d_navigator"); }

@@ -9673,3 +9673,13 @@ void TryLoadLastMachine::InnerLoad(NetworkAgent* agent, DeviceManager* dev)
 
 } // GUI
 } //Slic3r
+
+// BAMBUORCA: the BambuOrca plugins dialog re-reads permissions when it is opened, so only log here.
+namespace Slic3r { namespace GUI {
+void GUI_App::notify_plugin_permissions_changed(const std::string& plugin_key)
+{
+    if (is_closing())
+        return;
+    BOOST_LOG_TRIVIAL(debug) << "BambuOrca: stored plugin permission changed for " << plugin_key;
+}
+} } // namespace Slic3r::GUI

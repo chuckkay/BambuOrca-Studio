@@ -3,8 +3,11 @@
 #include "slic3r/plugin/PluginBindingUtils.hpp"
 
 #include <memory>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 
 #include <cstddef>
@@ -19,6 +22,7 @@
 #include <slic3r/GUI/PresetComboBoxes.hpp> // TabPresetComboBox::set_filament_idx
 #include <slic3r/GUI/Tab.hpp>
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/stl.h>
 
 #include <wx/string.h>
@@ -28,6 +32,29 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+// BAMBUORCA: Bambu Studio's Tab has no apply_preset_config_values(). Validate the whole batch on a
+// scratch copy first so a bad key or value changes nothing, then apply it to the edited preset.
+static void bambuorca_apply_preset_config_values(Slic3r::GUI::Tab* tab, const std::vector<std::pair<std::string, std::string>>& values)
+{
+    if (tab == nullptr || tab->get_config() == nullptr)
+        throw std::runtime_error("The preset configuration is not available");
+    if (values.empty())
+        return;
+    std::set<std::string>      seen;
+    Slic3r::DynamicPrintConfig scratch(*tab->get_config());
+    for (const auto& kv : values) {
+        if (!seen.insert(kv.first).second)
+            throw std::invalid_argument("Preset setting \"" + kv.first + "\" is set more than once in the same update");
+        if (scratch.option(kv.first) == nullptr)
+            throw std::invalid_argument("Unknown preset setting \"" + kv.first + "\"");
+        scratch.set_deserialize_strict(kv.first, kv.second);
+    }
+    tab->get_config()->apply(scratch);
+    tab->reload_config();
+    tab->update_dirty();
+    tab->update_changed_ui();
+}
 
 namespace py = pybind11;
 
@@ -327,7 +354,7 @@ PresetUpdateResult PresetTransaction::commit()
         // touching the preset, rejects duplicate keys, runs the same per-setting commit path a hand
         // edit uses (validation, on_change, dirty state) and refreshes once for the batch. A failure
         // restores the edited preset, so no staged setting survives a failed commit.
-        tab->apply_preset_config_values(staged);
+        bambuorca_apply_preset_config_values(tab, staged);
 
         result.type                    = type;
         result.target_name             = target_name;
@@ -523,7 +550,7 @@ void bind_filament_target(int slot_number, const std::string& preset_name, Prese
         bundle.set_filament_preset(slot_index, target);
         plater->update_project_dirty_from_presets();
         bundle.export_selections(*app.app_config);
-        plater->sidebar().update_dynamic_filament_list();
+        // BAMBUORCA: Bambu Studio has no Sidebar::update_dynamic_filament_list(); on_filament_change() below refreshes the sidebar.
         // Assigning a support filament (or moving away from one) changes which filaments the
         // flush rules apply to, so the normal flow recalculates the flushing volumes when
         // auto-calc covers every filament.
@@ -538,12 +565,7 @@ void bind_filament_target(int slot_number, const std::string& preset_name, Prese
         if (slot_index < slot_combos.size() && slot_combos[slot_index] != nullptr) {
             GUI::PlaterPresetComboBox* slot_combo = slot_combos[slot_index];
             slot_combo->update();
-            // Keep the slot's AMS sync badge truthful, reading the item's own flag, the same source
-            // on_select_preset() reads, so no UI state is invented here.
-            const int item = combo_item_for_preset(*slot_combo, target);
-            if (item >= 0)
-                slot_combo->set_sync_badge(slot_combo->GetFlag(item)
-                                           == static_cast<int>(GUI::PresetComboBox::FilamentAMSType::FROM_AMS));
+            // BAMBUORCA: Bambu Studio combos have no AMS sync badge.
         }
         plater->on_filament_change(slot_index);
         assignment_changed = true;
@@ -604,7 +626,9 @@ void reload_local_bundle(const std::string& bundle_id)
         if (app.mainframe == nullptr)
             throw std::runtime_error("OrcaSlicer main window is not available");
 
-        reloaded = app.preset_bundle->reload_local_bundle(app.app_config->get("preset_folder"), bundle_id, &error);
+        // BAMBUORCA: Bambu Studio has no local preset bundles.
+        error    = "Local preset bundles are not supported in BambuOrca-Studio (bundle " + std::string(bundle_id) + ")";
+        reloaded = false;
         if (!reloaded)
             return;
 
@@ -632,7 +656,7 @@ std::vector<std::string> list_bundle_ids()
         if (app.app_config == nullptr)
             throw std::runtime_error("Application configuration is not available");
 
-        ids = app.preset_bundle->list_local_bundle_ids(app.app_config->get("preset_folder"));
+        ids.clear(); // BAMBUORCA: Bambu Studio has no local preset bundles.
     });
     return ids;
 }
@@ -811,9 +835,9 @@ void host_bindings::register_presets(py::module_& host)
         .def_readonly("is_dirty", &Preset::is_dirty)
         .def_readonly("is_compatible", &Preset::is_compatible)
         .def_readonly("is_project_embedded", &Preset::is_project_embedded)
-        .def_readonly("bundle_id", &Preset::bundle_id)
+        .def_property_readonly("bundle_id", [](const Preset&) { return std::string(); }) // BAMBUORCA: no bundles in Bambu
         .def("is_user", &Preset::is_user)
-        .def("is_from_bundle", &Preset::is_from_bundle)
+        .def("is_from_bundle", [](const Preset&) { return false; })
         .def("label", &Preset::label, py::arg("no_alias") = false)
         .def("config_keys", [](const Preset& preset) { return preset.config.keys(); })
         .def("config_value", [](const Preset& preset, const std::string& key) {

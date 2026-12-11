@@ -32,11 +32,49 @@
 #include <system_error>
 #include <vector>
 #include <wx/app.h>
-#include <wx/busycursor.h>
+#include <wx/utils.h> // wxBusyCursor
 #include <wx/utils.h>
 #include <nlohmann/json.hpp>
 
 namespace Slic3r {
+
+// BAMBUORCA: OrcaSlicer 2.5.3 has these in libslic3r (Utils.hpp, Preset.hpp); Bambu Studio does not.
+namespace {
+// Write beside the target and rename into place, so a crash mid-write cannot truncate the old file.
+std::error_code write_file_atomically(const std::string &path, const std::string &content, bool binary = false)
+{
+    namespace fs = boost::filesystem;
+    const fs::path target(path);
+    const fs::path tmp = target.parent_path() / (target.filename().string() + ".tmp");
+    {
+        boost::nowide::ofstream out(tmp.string(), binary ? (std::ios::out | std::ios::binary | std::ios::trunc) : (std::ios::out | std::ios::trunc));
+        if (!out)
+            return std::make_error_code(std::errc::io_error);
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.flush();
+        if (!out)
+            return std::make_error_code(std::errc::io_error);
+    }
+    boost::system::error_code bec;
+    fs::rename(tmp, target, bec);
+    if (bec) {
+        boost::system::error_code ignore;
+        fs::remove(tmp, ignore);
+        return std::make_error_code(std::errc::io_error);
+    }
+    return {};
+}
+// Bambu Studio presets do not carry these keys yet, so lookups return null and no override applies.
+const char* bambuorca_plugin_overrides_key(Preset::Type type)
+{
+    switch (type) {
+    case Preset::TYPE_PRINTER:  return "printer_plugin_config_overrides";
+    case Preset::TYPE_FILAMENT: return "filament_plugin_config_overrides";
+    default:                    return "print_plugin_config_overrides";
+    }
+}
+} // namespace
+
 
 namespace {
 
@@ -488,7 +526,7 @@ EffectiveCapabilityConfig active_capability_config(const PluginCapabilityId& id)
     }
 
     if (preset != nullptr) {
-        const auto* stored = dynamic_cast<const ConfigOptionString*>(preset->config.option(Preset::plugin_overrides_key(preset->type)));
+        const auto* stored = dynamic_cast<const ConfigOptionString*>(preset->config.option(bambuorca_plugin_overrides_key(preset->type)));
         std::string error;
         if (!parse_plugin_overrides(stored == nullptr ? std::string() : stored->value, overrides, error)) {
             // Text we cannot read is not an override: log it and resolve against the base config.

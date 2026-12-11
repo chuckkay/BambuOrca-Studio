@@ -3,6 +3,7 @@
 
 #include "libslic3r/LifecycleEvents.hpp"
 #include <exception>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/embed.h>
 
 #include <boost/log/trivial.hpp>
@@ -17,9 +18,13 @@
 #include "PluginFsUtils.hpp"
 #include "PluginJsonPy.hpp"
 #include "PluginAuditManager.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include "pybind11/cast.h"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/gil.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
 #include <utility>
 

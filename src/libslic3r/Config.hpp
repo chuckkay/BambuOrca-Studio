@@ -10,6 +10,7 @@
 #include <functional>
 #include <iostream>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <vector>
 #include "libslic3r.h"
@@ -2351,6 +2352,9 @@ public:
     // "serialized" - vector valued option is entered in a single edit field. Values are separated by a semicolon.
     // "show_value" - even if enum_values / enum_labels are set, still display the value, not the enum label.
     std::string                         gui_flags;
+    // BAMBUORCA: capability type of a plugin-backed option (from OrcaSlicer 2.5.3); empty for ordinary options.
+    std::string                         plugin_type;
+    bool is_plugin_backed() const { return !plugin_type.empty(); }
     // Label of the GUI input field.
     // In case the GUI input fields are grouped in some views, the label defines a short label of a grouped value,
     // while full_label contains a label of a stand-alone field.
@@ -2867,6 +2871,17 @@ protected:
     /// Set all statically defined config options to their defaults defined by this->def().
     void set_defaults();
 };
+
+
+// BAMBUORCA: plugin capability reference "<plugin_name>;<cloud_uuid>;<capability_name>" (from OrcaSlicer 2.5.3).
+struct PluginCapabilityRef
+{
+    std::string name;
+    std::string capability_name;
+    std::string uuid;
+};
+
+std::optional<PluginCapabilityRef> parse_capability_ref(const std::string& value);
 
 }
 

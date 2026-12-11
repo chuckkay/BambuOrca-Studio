@@ -1,5 +1,6 @@
 #pragma once
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 
 namespace Slic3r {

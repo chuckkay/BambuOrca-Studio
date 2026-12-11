@@ -1,10 +1,14 @@
 #pragma once
 #include "libslic3r/libslic3r.h"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/numpy.h>
 #include "libslic3r/Config.hpp"   // ConfigBase
 #include "libslic3r/Point.hpp"    // Point/Point3 packing asserts, Vec3d, Transform3d
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
 #include <string>
 #include <utility>
@@ -14,7 +18,7 @@ namespace Slic3r {
 
 // Point/Point3 must be tightly packed for zero-copy views. coord_t = int64_t.
 static_assert(sizeof(Point)  == 2 * sizeof(coord_t), "Point must be 2 packed coord_t");
-static_assert(sizeof(Point3) == 3 * sizeof(coord_t), "Point3 must be 3 packed coord_t");
+static_assert(sizeof(Vec3crd) == 3 * sizeof(coord_t), "Vec3crd must be 3 packed coord_t"); // BAMBUORCA: Bambu has no Point3; Points3 is std::vector<Vec3crd>
 
 // Run a builder that constructs numpy objects, translating the "numpy missing"
 // ImportError into an actionable message (plugins must declare numpy as a dep).

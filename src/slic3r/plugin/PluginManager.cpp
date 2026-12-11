@@ -9,6 +9,7 @@
 #include "libslic3r/LifecycleEvents.hpp"
 #include <memory>
 #include <optional>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/embed.h>
 
 #include "PluginFsUtils.hpp"
@@ -19,8 +20,11 @@
 #include "PythonPluginBridge.hpp"
 
 #include "libslic3r/Semver.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include "pybind11/pytypes.h"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include "pybind11/gil.h"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include "pybind11/pybind11.h"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/I18N.hpp"
@@ -577,7 +581,7 @@ std::string PluginManager::get_storage_dir(const std::string& plugin_key) const
     if (!try_get_plugin_descriptor(plugin_key, descriptor))
         throw std::runtime_error("The current plugin is not registered");
 
-    const fs::path base_storage_dir = fs::path(get_orca_plugins_dir()) / PLUGIN_DATA_DIR;
+    const fs::path base_storage_dir = fs::path(get_bambuorca_plugins_dir()) / PLUGIN_DATA_DIR;
 
     if (!descriptor.is_cloud_plugin()) {
         const fs::path local_storage_dir = base_storage_dir / plugin_key;

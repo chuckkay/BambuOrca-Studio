@@ -13,8 +13,10 @@
 #include <exception>
 #include <pytypedefs.h>
 #include "PluginFsUtils.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/embed.h>
 
 #include <boost/log/trivial.hpp>
@@ -31,8 +33,11 @@
 #include <utility>
 #include <string>
 #include <vector>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <Python.h>
 
 namespace Slic3r {

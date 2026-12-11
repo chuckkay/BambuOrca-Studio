@@ -4,7 +4,9 @@
 #include "../../PluginFsUtils.hpp"
 #include "../../PluginJsonPy.hpp"
 #include "../../PyPluginTrampoline.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 
 #include <nlohmann/json.hpp>

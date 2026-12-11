@@ -11,8 +11,11 @@
 #include <string>
 #include <unordered_map>
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/embed.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/stl.h>
 #include <vector>
 #include <utility>
@@ -28,7 +31,9 @@
 #include "pluginTypes/resourceTexture/ResourceTexturePluginCapability.hpp"
 #include "pluginTypes/script/ScriptPluginCapability.hpp"
 #include "pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/gil.h>
 #include "slic3r/GUI/I18N.hpp"
 #include <nlohmann/json.hpp>

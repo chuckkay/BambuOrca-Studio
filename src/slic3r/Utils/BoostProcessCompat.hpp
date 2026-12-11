@@ -7,15 +7,19 @@
 // under boost/process/v1/, select those there and the originals otherwise.
 #if BOOST_VERSION >= 108800
 #define BOOST_PROCESS_VERSION 1
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <boost/process/v1.hpp>
 #else
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <boost/process.hpp>
 #endif
 
 #ifdef _WIN32
 #if BOOST_VERSION >= 108800
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <boost/process/v1/windows.hpp>
 #else
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <boost/process/windows.hpp>
 #endif
 #endif

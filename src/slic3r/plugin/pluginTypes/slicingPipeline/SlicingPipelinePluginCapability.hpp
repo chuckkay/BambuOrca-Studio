@@ -1,7 +1,9 @@
 #pragma once
 #include "slic3r/plugin/PythonPluginInterface.hpp"
-#include "libslic3r/Print.hpp"      // SlicingPipelineStepPlugin, Print, PrintObject
+#include "libslic3r/Print.hpp"      // Print, PrintObject
+#include "bambuorca/pipeline/BambuOrcaPipeline.hpp" // BAMBUORCA: SlicingPipelineStepPlugin lives here in this fork
 #include "libslic3r/PrintConfig.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 #include <map>
 #include <string>

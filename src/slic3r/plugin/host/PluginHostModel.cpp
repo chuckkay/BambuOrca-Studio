@@ -1,13 +1,18 @@
+#include <algorithm>
 #include "PluginHostBindings.hpp"
 #include "PluginHostMesh.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
 #include "slic3r/plugin/PluginBindingUtils.hpp"
 
 #include <cstddef>
 #include <libslic3r/Model.hpp>
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/stl.h>
 
 #include <memory>
@@ -18,7 +23,9 @@
 #include "libslic3r/ObjectID.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/common.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/descr.h>
 
 namespace py = pybind11;
@@ -37,13 +44,7 @@ void host_bindings::register_model(py::module_& host)
         .value("ParameterModifier", ModelVolumeType::PARAMETER_MODIFIER)
         .value("SupportBlocker", ModelVolumeType::SUPPORT_BLOCKER)
         .value("SupportEnforcer", ModelVolumeType::SUPPORT_ENFORCER)
-        // Expose every seam mode returned by ModelVolume::type() to plugins.
-        .value("PreciseSeamCenter", ModelVolumeType::PRECISE_SEAM_CENTER)
-        .value("PreciseSeamLeft", ModelVolumeType::PRECISE_SEAM_LEFT)
-        .value("PreciseSeamRight", ModelVolumeType::PRECISE_SEAM_RIGHT)
-        .value("PreciseSeamEnforced", ModelVolumeType::PRECISE_SEAM_ENFORCED)
-        .value("PreciseSeamBlocked", ModelVolumeType::PRECISE_SEAM_BLOCKED)
-        .value("PreciseSeamNeutral", ModelVolumeType::PRECISE_SEAM_NEUTRAL);
+        ; // BAMBUORCA: Bambu Studio has no precise-seam volume types.
 
     py::class_<ModelVolume, std::unique_ptr<ModelVolume, py::nodelete>>(host, "ModelVolume")
         .def("id", [](const ModelVolume& volume) { return volume.id().id; })
@@ -56,9 +57,9 @@ void host_bindings::register_model(py::module_& host)
         .def("is_support_blocker", &ModelVolume::is_support_blocker)
         .def("is_support_modifier", &ModelVolume::is_support_modifier)
         // Let plugins identify seam helper geometry without relying on enum ordering.
-        .def("is_precise_seam", &ModelVolume::is_precise_seam)
-        .def("is_precise_seam_strong", &ModelVolume::is_precise_seam_strong)
-        .def("is_precise_seam_weak", &ModelVolume::is_precise_seam_weak)
+        .def("is_precise_seam", [](const ModelVolume&) { return false; }) // BAMBUORCA: no precise seam in Bambu
+        .def("is_precise_seam_strong", [](const ModelVolume&) { return false; }) // BAMBUORCA: no precise seam in Bambu
+        .def("is_precise_seam_weak", [](const ModelVolume&) { return false; }) // BAMBUORCA: no precise seam in Bambu
         // Extruder ID is 1-based for FFF, -1 for SLA or support volumes.
         .def("extruder_id", &ModelVolume::extruder_id)
         .def("offset", [](const ModelVolume& volume) { return vec3_to_tuple(volume.get_offset()); })
@@ -86,7 +87,7 @@ void host_bindings::register_model(py::module_& host)
         .def("is_fdm_support_painted", &ModelVolume::is_fdm_support_painted)
         .def("is_seam_painted", &ModelVolume::is_seam_painted)
         .def("is_mm_painted", &ModelVolume::is_mm_painted)
-        .def("is_fuzzy_skin_painted", &ModelVolume::is_fuzzy_skin_painted)
+        .def("is_fuzzy_skin_painted", [](const ModelVolume& volume) { return volume.is_fuzzy_skin_facets_painted(); })
         .def("config_keys", [](const ModelVolume& volume) { return volume.config.keys(); })
         .def("config_value", [](const ModelVolume& volume, const std::string& key) {
             return config_value_or_none(volume.config.get(), key);
@@ -172,11 +173,11 @@ void host_bindings::register_model(py::module_& host)
             return object.volumes[index];
         }, py::return_value_policy::reference_internal)
         // World-space bounding box over all instances of this object.
-        .def("bounding_box", [](const ModelObject& object) { return object.bounding_box_exact(); })
+        .def("bounding_box", [](const ModelObject& object) { return object.bounding_box(); })
         // Bounding box of the object's raw (untransformed) part meshes — its intrinsic size.
         .def("raw_mesh_bounding_box", [](const ModelObject& object) { return object.raw_mesh_bounding_box(); })
-        .def("min_z", &ModelObject::min_z)
-        .def("max_z", &ModelObject::max_z)
+        .def("min_z", [](const ModelObject& object) { return object.bounding_box().min.z(); })
+        .def("max_z", [](const ModelObject& object) { return object.bounding_box().max.z(); })
         .def("facets_count", [](const ModelObject& object) { return object.facets_count(); })
         .def("parts_count", [](const ModelObject& object) { return object.parts_count(); })
         .def("materials_count", [](const ModelObject& object) { return object.materials_count(); })
@@ -213,14 +214,16 @@ void host_bindings::register_model(py::module_& host)
         })
         // World-space bounding box of the whole model. bounding_box() is exact;
         // bounding_box_approx() is faster and cached.
-        .def("bounding_box", [](const Model& model) { return model.bounding_box_exact(); })
-        .def("bounding_box_approx", [](const Model& model) { return model.bounding_box_approx(); })
-        .def("max_z", &Model::max_z)
+        .def("bounding_box", [](const Model& model) { return model.bounding_box(); })
+        .def("bounding_box_approx", [](const Model& model) { return model.bounding_box(); }) // BAMBUORCA: Bambu has one Model::bounding_box()
+        .def("max_z", [](const Model& model) { return model.bounding_box().max.z(); })
         .def("material_count", [](const Model& model) { return model.materials.size(); })
         .def("is_fdm_support_painted", &Model::is_fdm_support_painted)
         .def("is_seam_painted", &Model::is_seam_painted)
         .def("is_mm_painted", &Model::is_mm_painted)
-        .def("is_fuzzy_skin_painted", &Model::is_fuzzy_skin_painted)
+        .def("is_fuzzy_skin_painted", [](const Model& model) {
+            return std::any_of(model.objects.cbegin(), model.objects.cend(), [](const ModelObject* o) { return o->is_fuzzy_skin_painted(); });
+        })
         .def("current_plate_index", [](const Model& model) { return model.curr_plate_index; })
         .def("designer", [](const Model& model) {
             return model.design_info ? model.design_info->Designer : std::string();

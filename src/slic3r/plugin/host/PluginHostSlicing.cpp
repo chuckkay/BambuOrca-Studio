@@ -1,6 +1,9 @@
 #include "PluginHostBindings.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
 #include "slic3r/plugin/PluginBindingUtils.hpp"
 
@@ -15,6 +18,7 @@
 
 #include "libslic3r/Point.hpp"
 #include "libslic3r/libslic3r.h"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/stl.h>
 #include <memory>
 #include <string>
@@ -23,8 +27,11 @@
 #include "libslic3r/ObjectID.hpp"
 #include "libslic3r/Polyline.hpp"
 #include "libslic3r/PrintConfig.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/common.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/descr.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/numpy.h>
 
 namespace Slic3r { class Model; }
@@ -97,11 +104,9 @@ void host_bindings::register_slicing(py::module_& host)
         .value("stTop", stTop)
         .value("stBottom", stBottom)
         .value("stBottomBridge", stBottomBridge)
-        .value("stInternalAfterExternalBridge", stInternalAfterExternalBridge)
         .value("stInternal", stInternal)
         .value("stInternalSolid", stInternalSolid)
         .value("stInternalBridge", stInternalBridge)
-        .value("stSecondInternalBridge", stSecondInternalBridge)
         .value("stInternalVoid", stInternalVoid)
         .value("stPerimeter", stPerimeter)
         .value("stCount", stCount)
@@ -184,13 +189,14 @@ void host_bindings::register_slicing(py::module_& host)
     py::class_<ExtrusionPath, ExtrusionEntity, std::unique_ptr<ExtrusionPath, py::nodelete>>(host, "ExtrusionPath")
         .def("points", [](py::object self) {
             const ExtrusionPath& p = self.cast<const ExtrusionPath&>();
-            const Points3& pts = p.polyline.points;
+            // BAMBUORCA: Bambu Studio extrusion polylines are 2D (Points), so the view is (N,2).
+            const Points& pts = p.polyline.points;
             return with_numpy([&] {
-                return py::object(make_readonly_rows<coord_t, 3>(
+                return py::object(make_readonly_rows<coord_t, 2>(
                     self, pts.empty() ? nullptr : pts.front().data(), (py::ssize_t) pts.size()));
             });
-        }, "Path vertices as a read-only int64 (N,3) numpy view in scaled coords "
-           "(the polyline is natively 3D on this branch). Requires numpy.")
+        }, "Path vertices as a read-only (N,2) numpy view in scaled coords "
+           "(Bambu Studio polylines are 2D). Requires numpy.")
         .def_readonly("width", &ExtrusionPath::width)
         .def_readonly("height", &ExtrusionPath::height)
         .def_readonly("mm3_per_mm", &ExtrusionPath::mm3_per_mm);

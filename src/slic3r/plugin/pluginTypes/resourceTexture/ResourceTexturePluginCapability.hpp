@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../PythonPluginInterface.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include "pybind11/pybind11.h"
 
 #include <string>

@@ -95,7 +95,7 @@ EffectiveCapabilityConfig active_capability_config(const PluginCapabilityId& id)
 class PluginConfig
 {
 public:
-    static const std::string plugin_config_file() { return (boost::filesystem::path(get_orca_plugins_dir()) / PLUGIN_CONFIG_DIR).string(); }
+    static const std::string plugin_config_file() { return (boost::filesystem::path(get_bambuorca_plugins_dir()) / PLUGIN_CONFIG_DIR).string(); }
     void load();
     bool save();
 

@@ -44,6 +44,7 @@
 #include <wx/thread.h>
 #include "slic3r/GUI/I18N.hpp"
 #include "slic3r/plugin/PluginDescriptor.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <Python.h>
 
 namespace Slic3r {
@@ -715,7 +716,7 @@ std::vector<std::string> PluginAuditManager::default_denied_filenames()
         GCODEVIEWER_APP_KEY ".conf",
         SLIC3R_APP_KEY ".ini",
         GCODEVIEWER_APP_KEY ".ini",
-        secret_constants::USER_SECRET_FILENAME,
+        "orca_refresh_token.sec", // BAMBUORCA: Orca cloud token file name (no Orca cloud agent in this fork)
         ".install_state.json",
     };
 }

@@ -4,11 +4,13 @@
 // raise RuntimeError so a plugin fails clearly instead of crashing.
 
 #include "PluginHostUi.hpp"
+#include "slic3r/GUI/I18N.hpp" // BAMBUORCA: _u8L / _L
 
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/NotificationManager.hpp"
 #include "slic3r/GUI/Plater.hpp"
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
 
 #include <future>

@@ -1,7 +1,9 @@
 #include "ResourceTexturePluginCapability.hpp"
 #include "ResourceTexturePluginCapabilityTrampoline.hpp"
 
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
 
 #include <boost/log/trivial.hpp>

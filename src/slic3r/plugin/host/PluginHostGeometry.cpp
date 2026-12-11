@@ -1,7 +1,11 @@
 #include "PluginHostBindings.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pytypes.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/numpy.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/pybind11.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/cast.h>
 #include "slic3r/plugin/PluginBindingUtils.hpp"
 
@@ -13,13 +17,17 @@
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/libslic3r.h"
 #include "libslic3r/Point.hpp"
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/stl.h>
 
 #include <string>
 #include <utility>
 #include <vector>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/attr.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/common.h>
+#include "slic3r/plugin/BambuOrcaPidT.hpp"
 #include <pybind11/detail/descr.h>
 
 namespace py = pybind11;

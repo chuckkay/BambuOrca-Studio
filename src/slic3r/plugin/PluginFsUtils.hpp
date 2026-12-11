@@ -1,5 +1,6 @@
 #pragma once
 
+#include <miniz.h>
 #include "PluginDescriptor.hpp"
 
 #include <boost/filesystem/path.hpp>
@@ -13,6 +14,12 @@
 #define PLUGIN_DATA_DIR "plugin_data"
 
 namespace Slic3r {
+
+// BAMBUORCA: Windows extended-length (\\?\) path helper and long-path-safe zip entry extraction,
+// copied from OrcaSlicer 2.5.3 libslic3r (Bambu Studio has neither).
+boost::filesystem::path extended_path(const boost::filesystem::path& path);
+bool extract_zip_entry_to_file(mz_zip_archive *zip, mz_uint file_index, const boost::filesystem::path &dest_path);
+
 
 extern const char* const INSTALL_STATE_FILE;
 
