@@ -200,7 +200,7 @@ SupportDataPageResult parse_support_data_page(SupportDataCatalogKind        kind
                 const json& alternative_names = object["alternativeNames"];
                 if (alternative_names.contains("bambustudio") && !alternative_names["bambustudio"].is_null()) {
                     if (!alternative_names["bambustudio"].is_string()) {
-                        return incomplete_page(response, "Helio " + payload_name + " page contains an invalid Bambu Studio name");
+                        return incomplete_page(response, "Helio " + payload_name + " page contains an invalid BambuOrca-Studio name");
                     }
                     item.native_name = alternative_names["bambustudio"].get<std::string>();
                 }

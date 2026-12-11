@@ -163,7 +163,7 @@ void resolve_user_filament_config(DynamicPrintConfig &config, const std::string 
 //
 // filament_colour must be "#RRGGBB" or "#RRGGBBAA". The CLI writes it as is to slice_info.config / plate_x.json,
 // and computes the flush volumes from it.
-// Bambu Studio always saves hex values, but some 3mfs have been edited by other tools and hold colour names, e.g. "Black".
+// BambuOrca-Studio always saves hex values, but some 3mfs have been edited by other tools and hold colour names, e.g. "Black".
 // The CLI only rejects invalid values when publishing (slicing all plates, plate_to_slice == 0),
 // so the 3mfs already online can still be sliced.
 //   3mf:          an empty value is invalid.

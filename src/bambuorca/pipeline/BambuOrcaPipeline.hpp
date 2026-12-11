@@ -10,7 +10,7 @@ class PrintObject;
 class DynamicPrintConfig;
 
 // Values match OrcaSlicer 2.5.x SlicingPipelineStepPlugin so Python plugins
-// can keep using orca.slicing.Step names. Steps that Bambu Studio's pipeline
+// can keep using orca.slicing.Step names. Steps that BambuOrca-Studio's pipeline
 // does not have (curled-extrusion estimate, Z contouring, path simplify) are
 // still named here but are never fired. See FORK_NOTES.md.
 enum class SlicingPipelineStepPlugin {

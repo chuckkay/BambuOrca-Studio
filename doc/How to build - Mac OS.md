@@ -1,5 +1,5 @@
 
-# Building Bambu Studio on MacOS
+# Building BambuOrca-Studio on MacOS
 
 ## Environment setup
 
@@ -42,7 +42,7 @@ make -jN
 ```
 (N can be a number between 1 and the max cpu number)  
 
-## Building Bambu Studio
+## Building BambuOrca-Studio
 
 Create a directory to store the installed files at `/Users/username/work/projects/BambuStudio/install_dir`:
 

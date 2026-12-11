@@ -104,7 +104,8 @@ namespace instance_check_internal
 			return true;
 		std::wstring classNameString(className);
 		std::wstring wndTextString(wndText);
-		if (wndTextString.find(L"BambuStudio") != std::wstring::npos && classNameString == L"wxWindowNR") {
+		// BAMBUORCA: match this fork's window title, not a stock Bambu Studio window.
+		if (wndTextString.find(L"BambuOrca-Studio") != std::wstring::npos && classNameString == L"wxWindowNR") {
 			//check if other instances has same instance hash
 			//if not it is not same version(binary) as this version
 			HANDLE   handle = GetProp(hwnd, L"Instance_Hash_Minor");

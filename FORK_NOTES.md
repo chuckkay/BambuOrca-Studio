@@ -1,6 +1,6 @@
 # BambuOrca-Studio
 
-Fork of [BambuStudio](https://github.com/bambulab/BambuStudio) with two features ported from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) 2.5.x. Printer profiles, including H3C, H2D, and AMS, are the upstream Bambu Studio profiles and are not edited by this fork.
+Fork of [Bambu Studio](https://github.com/bambulab/BambuStudio) with two features ported from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) 2.5.x. Printer profiles, including H3C, H2D, and AMS, are the upstream Bambu Studio profiles and are not edited by this fork.
 
 ## Upstream pin
 
@@ -70,7 +70,7 @@ Quality > Overhangs shows:
 
 Turning the feature on asks for confirmation because it changes the model outline. Angle and hole size stay disabled until the feature is on. Changing any of the three keys invalidates slicing (`posSlice`).
 
-Not ported from Orca's Overhangs group, because their slicing code is separate and is not in this fork: extra perimeters on overhangs, reverse on even, unsupported walls last. Detect-overhang speed tuning that Bambu Studio already has is unchanged.
+Not ported from Orca's Overhangs group, because their slicing code is separate and is not in this fork: extra perimeters on overhangs, reverse on even, unsupported walls last. Detect-overhang speed tuning that BambuOrca-Studio already has is unchanged.
 
 ## Python plugins (local side-load)
 
@@ -86,12 +86,12 @@ Source is OrcaSlicer tag `v2.5.3` (`40c05129f566f3aef354ef4f9a6b3761fc678365`), 
 | 14862 | Follow-up in the same series |
 | 16070, 16473, 16552, 17285 | Later fixes included by taking the v2.5.3 tree rather than replaying each patch |
 
-Orca's history between those PRs and v2.5.3 is the follow-up set. Replaying each PR onto Bambu Studio does not work; the two trees diverged, so the v2.5.3 plugin directory is vendored and the Bambu call sites are the `BAMBUORCA` hooks.
+Orca's history between those PRs and v2.5.3 is the follow-up set. Replaying each PR onto BambuOrca-Studio does not work; the two trees diverged, so the v2.5.3 plugin directory is vendored and the Bambu call sites are the `BAMBUORCA` hooks.
 
 What works:
 
 - Embedded CPython 3.12 when dependencies have been built (`dep_python3` → `<dep-root>/libpython`).
-- Discovery and install of local `.py` plugins under the fork config directory `bambuorca_plugins/` (not Orca's `orca_plugins`, and not inside Bambu Studio's config folder).
+- Discovery and install of local `.py` plugins under the fork config directory `bambuorca_plugins/` (not Orca's `orca_plugins`, and not inside BambuOrca-Studio's config folder).
 - Plugins menu: install a file, load, unload, remove, rescan.
 - Loaded slicing-pipeline plugins run at slice, perimeters, prepare-infill, infill, ironing, support, overhang-for-lift, wipe tower, skirt/brim, and after classic G-code post-process scripts.
 - `orca.host.ui.message`, notifications, and a simple progress dialog.
@@ -141,3 +141,48 @@ makensis /DINSTALL_PAYLOAD="%CD%\install-dir" /DOUTFILE=BambuOrca-Studio-Setup.e
 `version.inc` is still the upstream version string. The Windows workflow reads it for the artifact name.
 
 An example slicing plugin from Orca is at `sandboxes/bambuorca_inset_plugin_example.py`. Install it from the Plugins menu after a build that found bundled Python.
+
+## Branding
+
+The mark is a rounded tile split between Bambu green `#00AE42` and slate `#0C242C`, with a white geometric ribbon and a teal `#2EC4B6` fin. It is drawn in `resources/images/BambuOrca-Studio.svg`.
+
+Startup splash is a 480×480 (rendered at 960×960) image, `resources/images/bambuorca_splash.png`, loaded by `BBLSplashScreen::MakeBitmap`. The light band at the bottom is where the version and status line are drawn. `resources/images/splash_logo.svg` is the fallback mark. The About dialog image is `BambuStudio_about.svg` (same art as `BambuOrca-Studio-about.svg`) because `AboutDialog` loads that upstream name.
+
+User-facing product strings in the C++ sources say **BambuOrca-Studio**. Translated `.po` / `.mo` catalogs are still the upstream Bambu Studio translations; English source strings are what an untranslated UI shows. Window title, About title, splash title, installer, and the Linux desktop entry use the fork name. CMake target names (`BambuStudio`, `libslic3r`) are unchanged.
+
+### Files replaced in place (upstream names, new pixels)
+
+These keep their paths so existing `load_svg("BambuStudio")` and `BambuStudioTitle.ico` call sites pick up the new art without a rename on every dialog:
+
+- `resources/images/BambuStudio.svg`
+- `resources/images/BambuStudioBlack.svg`
+- `resources/images/BambuStudio.png`
+- `resources/images/BambuStudio.ico`
+- `resources/images/BambuStudio.icns`
+- `resources/images/BambuStudioTitle.ico`
+- `resources/images/BambuStudio_32px.png`
+- `resources/images/BambuStudio_128px.png`
+- `resources/images/BambuStudio_192px.png`
+- `resources/images/BambuStudio_192px_grayscale.png`
+- `resources/images/BambuStudio_192px_transparent.png`
+- `resources/images/BambuStudio-mac_128px.png`
+- `resources/images/BambuStudio-mac_256px.ico`
+- `resources/images/BambuStudio_about.svg`
+- `resources/images/splash_logo.svg`
+
+### Files added under the fork name
+
+- `resources/images/BambuOrca-Studio.svg`
+- `resources/images/BambuOrca-Studio.ico`
+- `resources/images/BambuOrca-Studio.icns`
+- `resources/images/BambuOrca-Studio_32px.png`
+- `resources/images/BambuOrca-Studio_128px.png`
+- `resources/images/BambuOrca-Studio_192px.png`
+- `resources/images/BambuOrca-Studio_256px.png`
+- `resources/images/BambuOrca-Studio-splash.svg`
+- `resources/images/BambuOrca-Studio-splash.png`
+- `resources/images/bambuorca_splash.png`
+- `resources/images/BambuOrca-Studio-about.svg`
+- `scripts/nsis/BambuOrca-Studio.nsi`
+
+Windows resource scripts point their icon at `BambuOrca-Studio.ico` and `OriginalFilename` at `BambuOrca-Studio.exe`. The Linux `.desktop` file is still named `BambuStudio.desktop` (the CMake install path) and its `Name`, `Icon`, and `Exec` are `BambuOrca-Studio` / `bambuorca-studio`. The hicolor icon install name is `BambuOrca-Studio.png`.

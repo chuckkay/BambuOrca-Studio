@@ -1,46 +1,47 @@
-![image](https://user-images.githubusercontent.com/106916061/179006347-497d24c0-9bd6-45b7-8c49-d5cc8ecfe5d7.png)
-# BambuStudio
-Bambu Studio is a cutting-edge, feature-rich slicing software.  
-It contains project-based workflows, systematically optimized slicing algorithms, and an easy-to-use graphic interface, bringing users an incredibly smooth printing experience.
+# BambuOrca-Studio
 
-Prebuilt Windows, macOS 64-bit and Linux releases are available through the [github releases page](https://github.com/bambulab/BambuStudio/releases/).
+BambuOrca-Studio is a slicer based on the latest [Bambu Studio](https://github.com/bambulab/BambuStudio), including its Bambu Lab printer support (H3C, H2D, AMS, and the rest of the upstream profiles), with two features brought over from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) 2.5.x:
 
-Bambu Studio is based on [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) by Prusa Research, which is from [Slic3r](https://github.com/Slic3r/Slic3r) by Alessandro Ranellucci and the RepRap community.
+- **Local Python plugins.** Side-load and manage `.py` plugins from the Plugins menu. Orca Cloud hub login is not included.
+- **Make overhangs printable.** Quality > Overhangs can reshape steep overhangs into printable conical material, with a maximum angle and a hole-area limit.
 
-See the [wiki](https://github.com/bambulab/BambuStudio/wiki) and the [documentation directory](https://github.com/bambulab/BambuStudio/tree/master/doc) for more information.
+It installs beside Bambu Studio. The window title is **BambuOrca-Studio**, the Windows program is `BambuOrca-Studio.exe`, and settings live in `%APPDATA%\BambuOrcaStudio` (or `~/.config/BambuOrcaStudio` on Linux), not in the Bambu Studio config folder.
 
-# What are Bambu Studio's main features?
-Key features are:
-- Basic slicing features & GCode viewer
-- Multiple plates management
-- Remote control & monitoring
-- Auto-arrange objects
-- Auto-orient objects
-- Hybrid/Tree/Normal support types, Customized support
-- multi-material printing and rich painting tools
-- multi-platform (Win/Mac/Linux) support
-- Global/Object/Part level slicing parameters
+Upstream pin, merge notes, and the full branding file list are in [FORK_NOTES.md](FORK_NOTES.md).
 
-Other major features are:
-- Advanced cooling logic controlling fan speed and dynamic print speed
-- Auto brim according to mechanical analysis
-- Support arc path(G2/G3)
-- Support STEP format
-- Assembly & explosion view
-- Flushing transition-filament into infill/object during filament change
+![BambuOrca-Studio](resources/images/BambuOrca-Studio-splash.png)
 
-# How to compile
-Following platforms are currently supported to compile:
-- Windows 64-bit, [Compile Guide](https://github.com/bambulab/BambuStudio/wiki/Windows-Compile-Guide)
-- Mac 64-bit, [Compile Guide](https://github.com/bambulab/BambuStudio/wiki/Mac-Compile-Guide)
-- Linux, [Compile Guide](https://github.com/bambulab/BambuStudio/wiki/Linux-Compile-Guide)
-  - currently we only provide linux appimages on [github releases](https://github.com/bambulab/BambuStudio/releases) for Ubuntu/Fedora, and a [flathub version](https://flathub.org/apps/com.bambulab.BambuStudio) can be used for all the linux platforms
+## Build
 
-# Report issue
-You can add an issue to the [github tracker](https://github.com/bambulab/BambuStudio/issues) if **it isn't already present.**
+Windows x64 (Visual Studio 2026), matching `.github/workflows/windows-build.yml`:
 
-# License
-Bambu Studio is licensed under the GNU Affero General Public License, version 3. Bambu Studio is based on PrusaSlicer by PrusaResearch.
+```bat
+cmake -S deps -B deps\build -G "Visual Studio 18 2026" -A x64 -DDESTDIR="./BambuStudio_dep" -DCMAKE_BUILD_TYPE=Release -DDEP_DEBUG=OFF
+cmake --build deps\build --config Release -- /m
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0 -DBAMBUORCA_PYTHON_PLUGINS=ON -DCMAKE_PREFIX_PATH="%CD%\deps\build\BambuStudio_dep\usr\local" -DCMAKE_INSTALL_PREFIX="%CD%\install-dir" -DCMAKE_BUILD_TYPE=Release -DWIN10SDK_PATH="C:/Program Files (x86)/Windows Kits/10/Include/10.0.22000.0"
+cmake --build build --config Release --target install -- /m
+makensis /DINSTALL_PAYLOAD="%CD%\install-dir" /DOUTFILE=BambuOrca-Studio-Setup.exe scripts\nsis\BambuOrca-Studio.nsi
+```
+
+GitHub Actions **Windows build** produces a portable ZIP and an NSIS installer on manual dispatch and on `v*` tags.
+
+Linux and macOS still follow the upstream Bambu Studio compile guides. Pass the same `BBL_RELEASE_TO_PUBLIC` / `BBL_INTERNAL_TESTING` / `BAMBUORCA_PYTHON_PLUGINS` options. Python plugins configure themselves off when the bundled CPython prefix is missing.
+
+## Upstream sync
+
+Bambu Studio's default branch is `master`.
+
+```sh
+./scripts/setup-upstream.sh
+git fetch upstream master
+git merge upstream/master
+```
+
+`scripts/setup-upstream.sh` also points `upstream/main` at that commit. `.github/workflows/sync-upstream.yml` opens a weekly pull request and lists any conflicted files in `UPSTREAM_CONFLICTS.md`.
+
+## License
+
+BambuOrca-Studio is licensed under the GNU Affero General Public License, version 3. It is based on Bambu Studio by Bambu Lab, which is based on PrusaSlicer by Prusa Research.
 
 PrusaSlicer is licensed under the GNU Affero General Public License, version 3. PrusaSlicer is owned by Prusa Research. PrusaSlicer is originally based on Slic3r by Alessandro Ranellucci.
 
@@ -48,6 +49,4 @@ Slic3r is licensed under the GNU Affero General Public License, version 3. Slic3
 
 The GNU Affero General Public License, version 3 ensures that if you use any part of this software in any way (even behind a web server), your software must be released under the same license.
 
-The bambu networking plugin is based on non-free libraries. It is optional to the Bambu Studio and provides extended networking functionalities for users.
-By default, after installing Bambu Studio without the networking plugin, you can initiate printing through the SD card after slicing is completed.
-
+The Bambu networking plugin is based on non-free libraries. It is optional and provides extended networking for Bambu Lab printers. Without that plugin you can still slice and print from an SD card.

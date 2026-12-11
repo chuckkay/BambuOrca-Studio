@@ -1288,7 +1288,7 @@ void MeshBooleanUI::draw_repair_warning()
     const std::string repaired = _u8L("Repaired");
     // Same third-party repair guidance as the model info panel.
     const std::string tips = _u8L("Tips:");
-    const std::string instructions = _u8L("To repair the model, please use a third-party tool before importing it into Bambu Studio, such as ");
+    const std::string instructions = _u8L("To repair the model, please use a third-party tool before importing it into BambuOrca-Studio, such as ");
     const std::string website_link = std::string(repair_website) + ".";
 
     const auto& style = ImGui::GetStyle();

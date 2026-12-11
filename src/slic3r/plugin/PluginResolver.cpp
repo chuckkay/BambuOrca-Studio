@@ -469,7 +469,7 @@ void resolve_inactive_plugins(const std::vector<std::string>& refs)
             mgr.wait_for_plugin_load(plugin_key, std::chrono::minutes(5), error);
         }
         GUI::wxGetApp().CallAfter([]() {
-            // Bambu Studio has no Orca missing-plugin plate banner. Loading the local
+            // BambuOrca-Studio has no Orca missing-plugin plate banner. Loading the local
             // package is enough; the plugins dialog shows the result.
         });
     }).detach();

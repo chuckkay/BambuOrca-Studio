@@ -229,7 +229,7 @@ void GuideFrame::delete_custom_filament(const std::string &filament_id, const st
 }
 
 GuideFrame::GuideFrame(GUI_App *pGUI, long style)
-    : DPIDialog((wxWindow *) (pGUI->mainframe), wxID_ANY, "BambuStudio", wxDefaultPosition, wxDefaultSize, style),
+    : DPIDialog((wxWindow *) (pGUI->mainframe), wxID_ANY, SLIC3R_APP_NAME, wxDefaultPosition, wxDefaultSize, style),
 	m_appconfig_new()
 {
     SetBackgroundColour(*wxWHITE);
@@ -521,7 +521,7 @@ void GuideFrame::OnScriptMessage(wxWebViewEvent &evt)
                 BOOST_LOG_TRIVIAL(info) << "terms of use declined, show confirm dialog";
                 wxGetApp().CallAfter([this] {
                     MessageDialog dlg(this,
-                                      _L("Before using Bambu Studio, please agree to the Terms of Use and acknowledge reading the Privacy Policy."),
+                                      _L("Before using BambuOrca-Studio, please agree to the Terms of Use and acknowledge reading the Privacy Policy."),
                                       _L("Tip"), 0);
                     // Close uses wxID_CLOSE so that the title-bar X (wxID_CANCEL) behaves like OK
                     dlg.AddButton(wxID_CLOSE, _L("Close"), false);

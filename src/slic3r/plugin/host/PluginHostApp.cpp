@@ -1,6 +1,6 @@
 // BambuOrca-Studio host.app bindings.
 // Orca Cloud sign-in, Orca printer-agent ids, and the Orca build-commit header
-// are not part of Bambu Studio. app_info reports the fork version and Bambu
+// are not part of BambuOrca-Studio. app_info reports the fork version and Bambu
 // account state only. is_signed_in stays false (no Orca Cloud hub).
 
 #include "PluginHostBindings.hpp"
