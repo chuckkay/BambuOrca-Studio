@@ -877,7 +877,24 @@ if (WIN32)
     target_include_directories(libslic3r_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/WebView2/include)
 endif()
 
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${SLIC3R_GUI_SOURCES})
+# BAMBUORCA: bambuorca_attach_gui_sources() adds the plugins dialog from
+# src/bambuorca/gui, which is outside src/slic3r. source_group(TREE <src/slic3r>)
+# errors on files not under its TREE directory, so group those separately.
+# The files stay in SLIC3R_GUI_SOURCES, so they are still compiled into libslic3r_gui.
+set(slic3r_gui_tree_sources ${SLIC3R_GUI_SOURCES})
+set(bambuorca_gui_sources)
+foreach(_bo_src IN LISTS SLIC3R_GUI_SOURCES)
+    get_filename_component(_bo_abs "${_bo_src}" ABSOLUTE "${CMAKE_CURRENT_SOURCE_DIR}")
+    file(RELATIVE_PATH _bo_rel "${CMAKE_CURRENT_SOURCE_DIR}/../bambuorca" "${_bo_abs}")
+    if(NOT _bo_rel MATCHES "^\\.\\.")
+        list(REMOVE_ITEM slic3r_gui_tree_sources "${_bo_src}")
+        list(APPEND bambuorca_gui_sources "${_bo_src}")
+    endif()
+endforeach()
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${slic3r_gui_tree_sources})
+if(bambuorca_gui_sources)
+    source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/../bambuorca" PREFIX "bambuorca" FILES ${bambuorca_gui_sources})
+endif()
 
 encoding_check(libslic3r_gui)
 

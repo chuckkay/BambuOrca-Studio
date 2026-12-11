@@ -540,18 +540,22 @@ if (APPLE)
 endif ()
 
 # BAMBUORCA: overhang reduction and the slicing-pipeline hook seam.
-list(APPEND lisbslic3r_sources
+# These live in src/bambuorca, outside src/libslic3r, so they are kept out of
+# lisbslic3r_sources: source_group(TREE <src/libslic3r>) errors on files that
+# are not under its TREE directory. They are still compiled into libslic3r.
+set(bambuorca_libslic3r_sources
     ../bambuorca/overhangs/MakeOverhangsPrintable.cpp
     ../bambuorca/overhangs/MakeOverhangsPrintable.hpp
     ../bambuorca/pipeline/BambuOrcaPipeline.cpp
     ../bambuorca/pipeline/BambuOrcaPipeline.hpp
 )
 
-add_library(libslic3r STATIC ${lisbslic3r_sources}
+add_library(libslic3r STATIC ${lisbslic3r_sources} ${bambuorca_libslic3r_sources}
     "${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h"
     "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cpp"
     ${OpenVDBUtils_SOURCES})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${lisbslic3r_sources})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/../bambuorca" PREFIX "bambuorca" FILES ${bambuorca_libslic3r_sources})
 
 if (SLIC3R_STATIC)
     set(CGAL_Boost_USE_STATIC_LIBS ON CACHE BOOL "" FORCE)
