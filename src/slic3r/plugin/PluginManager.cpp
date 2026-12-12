@@ -38,6 +38,7 @@
 #include <chrono>
 #include <mutex>
 #include "slic3r/plugin/CloudPluginService.hpp"
+#include "slic3r/plugin/OrcaCloudServiceAgent.hpp"
 #include <slic3r/plugin/PluginConfig.hpp>
 #include <slic3r/plugin/PluginDescriptor.hpp>
 #include <slic3r/plugin/PluginLoader.hpp>

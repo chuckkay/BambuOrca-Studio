@@ -13,14 +13,8 @@ namespace Slic3r { struct PluginDescriptor; }
 
 namespace Slic3r {
 
-// Placeholder so call sites compile. BambuOrca-Studio does not link Orca Cloud.
-class OrcaCloudServiceAgent
-{
-public:
-    std::string get_user_id() const { return {}; }
-    std::string get_cloud_base_url() const { return {}; }
-    bool        is_user_login() const { return false; }
-};
+// BAMBUORCA: slim Orca Cloud client in OrcaCloudServiceAgent.hpp (Orca Cloud plugins only).
+class OrcaCloudServiceAgent;
 
 struct CloudPluginDownload
 {

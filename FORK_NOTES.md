@@ -194,3 +194,18 @@ Windows resource scripts point their icon at `BambuOrca-Studio.ico` and `Origina
 - Splash screen: `BambuOrca-Studio v<fork>` and `Bambu Studio <bambu>  |  OrcaSlicer <orca>` under the wordmark. The About dialog shows the same.
 - Updates (notify only): Bambu's update server and beta channel are compiled out (`BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK` is not defined). `src/slic3r/GUI/BambuOrcaUpdater.cpp` reads releases/latest of chuckkay/BambuOrca-Studio, bambulab/BambuStudio and OrcaSlicer/OrcaSlicer at startup (silent unless something is newer and not skipped) and from Help > Check for Update (shows all three). It only opens release pages; it never downloads or runs anything. A newer Bambu or Orca release means "merge upstream into the fork"; a newer fork release means "download the portable ZIP by hand". Versions are compared by integer components, so `v02.09.02.62` equals `02.09.02.62`; `scripts/bambuorca/test_version_compare.sh` tests it.
 - Releasing: portable ZIP only (no installer; `scripts/nsis/` is unused). Bump `BAMBUORCA_FORK_VERSION`, commit, then run the Windows build workflow with `publish_release` ticked (or push tag `v<version>`). CI refuses a tag that does not match the file.
+
+## Orca Cloud Plugin Hub sign-in (plugins only)
+
+- src/slic3r/plugin/OrcaCloudServiceAgent.{hpp,cpp}: slim Orca Cloud client, separate from the
+  Bambu Lab login. Browser sign-in with Google, GitHub or Apple through Supabase PKCE at
+  auth.orcaslicer.com, same redirect as OrcaSlicer 2.5.3
+  (http://localhost:41172/callback?orca_state=..., falls back to 41173 / 41174).
+  Only the refresh token and user id / names are stored: Windows Credential Manager
+  (target BambuOrca-Studio/OrcaCloud), wxSecretStore elsewhere. The 8 plugin API calls and
+  their manifest parsing are copied from OrcaSlicer v2.5.3.
+- src/slic3r/plugin/CloudPluginService.cpp: OrcaSlicer v2.5.3 file (only tls_verify removed;
+  Bambu Studio's Http always verifies TLS).
+- Plugins dialog: Sign in / Sign out, Browse Community Plugins, Sync subscribed plugins,
+  Install / Update cloud plugin, Unsubscribe. Subscribe on the hub website, then Sync.
+- Upstream Bambu Studio base is v02.09.02.65 (merged, no deps changes).
