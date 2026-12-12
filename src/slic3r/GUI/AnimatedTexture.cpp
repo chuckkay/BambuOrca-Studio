@@ -185,10 +185,10 @@ bool AnimatedTexture::load_from_file(const std::string &path)
     m_frames.reserve(frames.size());
     for (DecodedFrame &frame : frames) {
         auto texture = std::make_unique<GLTexture>();
-        // Mipmapped: a hint is drawn at whatever width the panel has room for, which is usually
-        // smaller than the source, and an unfiltered downscale of a diagram is all aliasing.
-        if (!texture->load_from_raw_data(std::move(frame.rgba), (unsigned int) width, (unsigned int) height, false,
-                                         /* use_mipmaps */ true)) {
+        // Not mipmapped: GLTexture's hand-made mipmap levels re-upload the full-size buffer at smaller
+        // sizes (they are not real downscales), so a minified hint would show a scrambled crop.
+        if (!texture->load_from_raw_data(std::move(frame.rgba), (unsigned int) width, (unsigned int) height,
+                                         /* apply_anisotropy */ false, /* use_mipmaps */ false)) {
             BOOST_LOG_TRIVIAL(error) << "AnimatedTexture: cannot upload " << path;
             reset();
             return false;

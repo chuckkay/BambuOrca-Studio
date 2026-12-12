@@ -2793,8 +2793,9 @@ indexed_triangle_set build_texture_displacement_v2(const indexed_triangle_set   
     const auto painted_dist2 = [&painted_closest](const Vec3f &p) { return painted_closest(p, nullptr, nullptr); };
     // Before displacement the queried centroids lie in the same surface as the pieces, so anything
     // beyond a hair is genuinely outside the paint.
+    // (Captured by value, explicitly: MSVC rejects a constexpr local used in a lambda with no default capture, C3493.)
     constexpr float paint_tol = 0.05f;
-    const auto      painted_at = [&painted_dist2](const Vec3f &p) { return painted_dist2(p) < paint_tol * paint_tol; };
+    const auto      painted_at = [&painted_dist2, paint_tol](const Vec3f &p) { return painted_dist2(p) < paint_tol * paint_tol; };
 
     // "Auto" resolution and budget (0 and -1) resolve here, from the texture and the model - the mesh
     // is already in world mm at this point, so no transform is needed.

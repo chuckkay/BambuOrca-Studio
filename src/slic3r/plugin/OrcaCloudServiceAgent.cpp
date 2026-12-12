@@ -13,10 +13,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <iomanip>
 #include <random>
 #include <sstream>
 #include <thread>
+#include <utility>
 #ifndef _WIN32
 #include <cerrno>
 #include <sys/select.h>
@@ -74,7 +76,7 @@ constexpr const char* AUTHORIZE_PATH = "/auth/v1/authorize";
 constexpr std::chrono::seconds TOKEN_REFRESH_SKEW{900}; // 15 minutes, as Orca
 
 // Stored sign-in. Own name so it never collides with OrcaSlicer's "OrcaSlicer/Auth".
-constexpr const wchar_t* CRED_TARGET_W = L"BambuOrca-Studio/OrcaCloud";
+constexpr const wchar_t* ORCA_CRED_TARGET_W = L"BambuOrca-Studio/OrcaCloud";
 constexpr const char*    SECRET_SERVICE = "BambuOrca-Studio/OrcaCloud";
 constexpr const char*    SECRET_USER    = "orca_refresh_token";
 
@@ -231,7 +233,7 @@ bool secret_save(const std::string& secret)
     }
     CREDENTIALW cred{};
     cred.Type               = CRED_TYPE_GENERIC;
-    cred.TargetName         = const_cast<LPWSTR>(CRED_TARGET_W);
+    cred.TargetName         = const_cast<LPWSTR>(ORCA_CRED_TARGET_W);
     cred.CredentialBlobSize = static_cast<DWORD>(secret.size());
     cred.CredentialBlob     = reinterpret_cast<LPBYTE>(const_cast<char*>(secret.data()));
     cred.Persist            = CRED_PERSIST_LOCAL_MACHINE;
@@ -258,7 +260,7 @@ bool secret_load(std::string& out)
     out.clear();
 #ifdef _WIN32
     PCREDENTIALW cred = nullptr;
-    if (!::CredReadW(CRED_TARGET_W, CRED_TYPE_GENERIC, 0, &cred) || cred == nullptr)
+    if (!::CredReadW(ORCA_CRED_TARGET_W, CRED_TYPE_GENERIC, 0, &cred) || cred == nullptr)
         return false;
     if (cred->CredentialBlob != nullptr && cred->CredentialBlobSize > 0)
         out.assign(reinterpret_cast<const char*>(cred->CredentialBlob), cred->CredentialBlobSize);
@@ -282,7 +284,7 @@ bool secret_load(std::string& out)
 void secret_delete()
 {
 #ifdef _WIN32
-    ::CredDeleteW(CRED_TARGET_W, CRED_TYPE_GENERIC, 0);
+    ::CredDeleteW(ORCA_CRED_TARGET_W, CRED_TYPE_GENERIC, 0);
 #elif wxUSE_SECRETSTORE
     wxSecretStore store = wxSecretStore::GetDefault();
     if (store.IsOk())

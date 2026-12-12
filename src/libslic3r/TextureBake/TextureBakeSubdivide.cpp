@@ -215,11 +215,11 @@ PassResult subdivide_pass(VertStore &verts, const std::vector<int> &indices, dou
             emit(a, b, c);
             emit_face_data(excl, pid, 1);
         } else if (n == 3) {
-            //        a
-            //       / \
-            //     mCA-mAB
-            //     / \ / \
-            //    c--mBC--b
+            /*        a
+                         / \
+                       mCA-mAB
+                       / \ / \
+                      c--mBC--b      (block comment: a '//' line ending in a backslash splices the next line) */
             const int m_ab = get_midpoint(verts, mid_cache, a, b, pos_canon_map);
             const int m_bc = get_midpoint(verts, mid_cache, b, c, pos_canon_map);
             const int m_ca = get_midpoint(verts, mid_cache, c, a, pos_canon_map);

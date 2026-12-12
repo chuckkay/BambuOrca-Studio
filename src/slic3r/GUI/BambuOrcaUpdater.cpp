@@ -16,6 +16,7 @@
 #include <mutex>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <boost/log/trivial.hpp>
