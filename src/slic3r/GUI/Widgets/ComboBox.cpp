@@ -329,6 +329,18 @@ void ComboBox::SetItemSuffix(unsigned int n, wxString const &value)
         sync_closed_suffix();
 }
 
+wxString ComboBox::GetItemAlias(unsigned int n) const
+{
+    if (n >= items.size()) return wxString();
+    return items[n].alias;
+}
+
+void ComboBox::SetItemAlias(unsigned int n, wxString const &value)
+{
+    if (n >= items.size()) return;
+    items[n].alias = value;
+}
+
 wxBitmap ComboBox::GetItemBitmap(unsigned int n) { return items[n].icon; }
 
 void ComboBox::SetItemBitmap(unsigned int n, wxBitmap const &bitmap)
