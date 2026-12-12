@@ -12,6 +12,7 @@
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
+#include <wx/utils.h>
 
 #if BAMBUORCA_PYTHON_PLUGINS
 #include "slic3r/plugin/PluginManager.hpp"
@@ -64,8 +65,16 @@ BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     auto *root = new wxBoxSizer(wxVERTICAL);
     root->Add(new wxStaticText(this, wxID_ANY,
                                "Local Python plugins only. Orca Cloud hub login is disabled.\n"
-                               "Drop a .py plugin into the side-load folder, or install a file below."),
+                               "Download a .py plugin from the community hub below, then install the file here."),
               0, wxALL, 8);
+    // Orca's community plugin hub: download a .py plugin there in the browser,
+    // then use "Install local file..." below.
+    auto *hub = new wxButton(this, wxID_ANY, "Browse Community Plugins (Orca Cloud Plugin Hub)");
+    hub->SetToolTip("Opens https://cloud.orcaslicer.com/app/plugins/plugin-hub in your web browser");
+    hub->Bind(wxEVT_BUTTON, [](wxCommandEvent &) {
+        wxLaunchDefaultBrowser("https://cloud.orcaslicer.com/app/plugins/plugin-hub");
+    });
+    root->Add(hub, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     m_status = new wxStaticText(this, wxID_ANY, "");
     root->Add(m_status, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
     m_list = new wxListBox(this, wxID_ANY);

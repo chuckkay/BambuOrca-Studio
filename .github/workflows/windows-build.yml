@@ -1,4 +1,4 @@
-# Windows x64 portable ZIP and NSIS installer for BambuOrca-Studio.
+# Windows x64 portable ZIP for BambuOrca-Studio (no installer).
 # Builds the same dependency prefix Bambu Studio uses, plus the bundled CPython
 # the local plugin engine needs, then the application.
 name: Windows build
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish a GitHub Release (Setup.exe + portable ZIP) so installed copies offer the update"
+        description: "Publish a GitHub Release with the portable ZIP (the in-app check then notifies running copies)"
         type: boolean
         default: false
       release_tag:
@@ -115,12 +115,7 @@ jobs:
       - name: Install packaging tools
         shell: pwsh
         run: |
-          choco install nsis --no-progress
           choco install pkgconfiglite --no-progress
-          # Chocolatey puts NSIS in Program Files (x86)\NSIS but does not add it to
-          # this job's PATH, so later steps could not find makensis (run #6).
-          'C:\Program Files (x86)\NSIS' | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
-          'C:\Program Files\NSIS' | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
 
       - name: Setup MSVC
         uses: microsoft/setup-msbuild@v2
@@ -212,55 +207,6 @@ jobs:
           name: BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_portable
           path: ${{ github.workspace }}\${{ env.zip }}
 
-      - name: Build NSIS installer
-        shell: pwsh
-        run: |
-          $name = "BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_Setup.exe"
-          # NSIS resolves a relative OutFile against the .nsi file's folder, so a bare
-          # filename landed in scripts\nsis\ and Test-Path in the repo root failed (run #7).
-          # Pass an absolute path in the repo root instead.
-          $out = Join-Path "${{ github.workspace }}" $name
-          # Uninstall list: exactly the files and folders in the payload, deepest first,
-          # so the uninstaller never removes anything it did not install.
-          $payload = (Resolve-Path "${{ github.workspace }}\install-dir").Path.TrimEnd('\')
-          $list = Join-Path $env:RUNNER_TEMP "bambuorca_uninstall_list.nsh"
-          $lines = New-Object System.Collections.Generic.List[string]
-          Get-ChildItem -LiteralPath $payload -Recurse -File -Force | ForEach-Object {
-            $rel = $_.FullName.Substring($payload.Length + 1).Replace('$', '$$')
-            $lines.Add('  Delete "$INSTDIR\' + $rel + '"')
-          }
-          Get-ChildItem -LiteralPath $payload -Recurse -Directory -Force |
-            Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
-              $rel = $_.FullName.Substring($payload.Length + 1).Replace('$', '$$')
-              $lines.Add('  RMDir "$INSTDIR\' + $rel + '"')
-            }
-          [System.IO.File]::WriteAllLines($list, $lines, (New-Object System.Text.UTF8Encoding($true)))
-          Write-Host "Uninstall list: $($lines.Count) entries"
-          # Locate makensis.exe explicitly instead of relying on PATH.
-          $makensis = $null
-          $cmd = Get-Command makensis -ErrorAction SilentlyContinue
-          if ($cmd) { $makensis = $cmd.Source }
-          if (-not $makensis) {
-            foreach ($candidate in @('C:\Program Files (x86)\NSIS\makensis.exe', 'C:\Program Files\NSIS\makensis.exe')) {
-              if (Test-Path $candidate) { $makensis = $candidate; break }
-            }
-          }
-          if (-not $makensis) {
-            Write-Error "makensis.exe not found on PATH, in C:\Program Files (x86)\NSIS, or in C:\Program Files\NSIS. Is the NSIS install step working?"
-            exit 1
-          }
-          Write-Host "Using makensis: $makensis"
-          & $makensis /V3 "/DINSTALL_PAYLOAD=${{ github.workspace }}\install-dir" "/DOUTFILE=$out" "/DUNINSTALL_LIST=$list" "/DAPP_VERSION=${{ steps.version.outputs.fork }}" scripts\nsis\BambuOrca-Studio.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path $out)) { Write-Error "makensis finished but $out was not created."; exit 1 }
-          "setup=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_Setup
-          path: ${{ github.workspace }}\${{ env.setup }}
-
       - name: Publish GitHub Release
         if: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
@@ -281,22 +227,20 @@ jobs:
             "- OrcaSlicer features from: $orca (local Python plugins, Make overhangs printable)",
             "",
             "Downloads:",
-            "- ${{ env.setup }}: Windows installer. BambuOrca-Studio's Help > Check for Update downloads and runs this one.",
-            "- ${{ env.zip }}: portable ZIP, unzip anywhere and run BambuOrca-Studio.exe.",
+            "- ${{ env.zip }}: portable ZIP. Unzip it anywhere and run BambuOrca-Studio.exe.",
             "",
             "Built from commit ${{ github.sha }}."
           )
           [System.IO.File]::WriteAllLines($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
-          $setup = Join-Path "${{ github.workspace }}" "${{ env.setup }}"
           $zip   = Join-Path "${{ github.workspace }}" "${{ env.zip }}"
           gh release view $tag --repo "${{ github.repository }}" *> $null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag exists; updating title, notes and assets."
             gh release edit $tag --repo "${{ github.repository }}" --title $title --notes-file $notesPath --latest
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release upload $tag $setup $zip --repo "${{ github.repository }}" --clobber
+            gh release upload $tag $zip --repo "${{ github.repository }}" --clobber
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
-            gh release create $tag $setup $zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --title $title --notes-file $notesPath --latest
+            gh release create $tag $zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --title $title --notes-file $notesPath --latest
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

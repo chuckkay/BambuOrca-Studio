@@ -7,23 +7,26 @@ namespace Slic3r {
 namespace GUI {
 namespace BambuOrcaUpdater {
 
-// BAMBUORCA: update check against the fork's GitHub Releases
-// (https://github.com/chuckkay/BambuOrca-Studio/releases/latest), replacing
-// Bambu Studio's own update check so an official Bambu release is never offered
-// over the fork.
+// BAMBUORCA: notify-only version check against three public GitHub repos
+// (releases/latest of chuckkay/BambuOrca-Studio, bambulab/BambuStudio and
+// OrcaSlicer/OrcaSlicer). It replaces Bambu Studio's own update check. It never
+// downloads or runs anything: the dialog only opens release pages in the browser,
+// and the fork is updated by hand from the portable ZIP.
 //
-// by_user == false (startup): silent unless a newer release exists and the user
-// has not chosen "Skip this version" for it. Offline, no release yet (404) or a
-// bad response are only logged.
-// by_user == true (Help > Check for Update): always answers, including
-// "You're up to date" and "could not check" messages.
+// by_user == false (startup): silent unless at least one repo has a newer release
+// that the user has not chosen "Skip" for. Offline, 404 and rate limits are only
+// logged.
+// by_user == true (Help > Check for Update): always shows current vs latest for
+// all three.
 //
-// Must be called on the GUI thread. The request runs in the background and the
-// dialogs are shown on the GUI thread.
+// Must be called on the GUI thread. Requests run in the background; the dialog is
+// shown on the GUI thread.
 void check_for_update(bool by_user);
 
-// True when remote ("v1.2.3", "1.2.3", "BambuOrca-Studio v1.2.3") is a higher
-// major.minor.patch than local. False when either does not parse.
+// True when remote is a higher dotted version than local. Compares the integer
+// components of the first dotted number in each string (3 or 4 parts), so
+// "v02.09.02.65" > "02.09.02.62", "v2.5.3" == "2.5.3". False when either does not
+// parse, so a bad response never causes a false notification.
 bool is_newer_version(const std::string& remote, const std::string& local);
 
 } // namespace BambuOrcaUpdater

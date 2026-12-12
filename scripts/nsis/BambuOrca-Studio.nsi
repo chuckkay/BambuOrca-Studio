@@ -1,3 +1,6 @@
+; UNUSED: BambuOrca-Studio ships as a portable ZIP only; CI no longer builds this installer.
+; Kept for reference.
+;
 ; Side-by-side installer. Installs under Program Files\BambuOrca-Studio and does not
 ; replace a stock Bambu Studio installation. User config stays in
 ; %APPDATA%\BambuOrcaStudio (see cmake/BambuOrcaIdentity.cmake).
