@@ -35,6 +35,10 @@ ExPolygons bambuorca_offset_upper_for_overhang(const ExPolygons &current_layer, 
 
 void PrintObject::apply_conical_overhang()
 {
+    // Preview "Overhang changes" data is rebuilt on every slice, so stale data never survives.
+    for (Layer *layer : m_layers)
+        layer->bambuorca_overhang_added.clear();
+
     if (m_layers.empty())
         return;
 
@@ -70,6 +74,9 @@ void PrintObject::apply_conical_overhang()
         upper_poly = bambuorca_offset_upper_for_overhang(current_poly, upper_poly, scaled_max_dist_from_lower_layer,
                                                           scaled_max_hole_area);
 
+        // Everything this pass adds to the current layer (all regions), for the Preview overlay.
+        ExPolygons layer_added;
+
         for (size_t region_id = 0; region_id < this->num_printing_regions(); ++region_id) {
             if (!upper_layer->regions()[region_id]->region().config().make_overhang_printable)
                 continue;
@@ -92,7 +99,13 @@ void PrintObject::apply_conical_overhang()
                 ExPolygons other = to_expolygons(layer->m_regions[other_region]->slices.surfaces);
                 layer->m_regions[other_region]->slices.set(diff_ex(other, added, ApplySafetyOffset::Yes), stInternal);
             }
+
+            layer_added.insert(layer_added.end(), added.begin(), added.end());
         }
+
+        // Exact new material = what was added minus what the layer already had before this pass.
+        if (!layer_added.empty())
+            layer->bambuorca_overhang_added = diff_ex(union_ex(layer_added), current_poly);
     }
 }
 

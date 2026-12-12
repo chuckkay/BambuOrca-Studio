@@ -4,6 +4,7 @@
 #include "libslic3r/Config.hpp"
 #include "libslic3r/CustomGCode.hpp"
 #include "slic3r/GUI/3DScene.hpp"
+#include "slic3r/GUI/GLModel.hpp"
 #include <boost/iostreams/device/mapped_file.hpp>
 #include <imgui/imgui.h>
 #include <vector>
@@ -177,6 +178,13 @@ namespace Slic3r {
                 // end helio
                 static const Color              Wipe_Color;
                 static const Color              Neutral_Color;
+                // BAMBUORCA: legend swatch and overlay color of "Overhang changes".
+                static const Color              Overhang_Changes_Color;
+
+                // BAMBUORCA: Preview overlay of the material "Make overhangs printable" added.
+                bool has_overhang_changes() const { return !m_overhang_changes.slab_index_ends.empty(); }
+                bool is_overhang_changes_visible() const { return m_overhang_changes.visible; }
+                void set_overhang_changes_visible(bool visible);
 
             protected:
                 void init_tool_maker(PresetBundle* preset_bundle);
@@ -185,6 +193,9 @@ namespace Slic3r {
                 void update_toolpath_outside_state(const GCodeProcessorResult& gcode_result, const BuildVolume& build_volume,
                     const std::vector<BoundingBoxf3>& exclude_bounding_box, Points&& pts);
                 void render_shells(bool skip_wipe_tower = false);
+                // BAMBUORCA: "Overhang changes" overlay (Make overhangs printable).
+                void load_overhang_changes(const Print& print);
+                void render_overhang_changes();
                 void render_slider(int canvas_width, int canvas_height);
                 virtual void render_legend(float& legend_height, int canvas_width, int canvas_height, int right_margin);
                 void apply_view_type_selection(int view_type_sel, EViewType type);
@@ -301,6 +312,19 @@ namespace Slic3r {
                 std::shared_ptr<Extrusions> m_p_extrusions{ nullptr };
                 //BBS save m_tools_color and m_tools_visible
                 ETools m_tools;
+
+                // BAMBUORCA: "Overhang changes" overlay. Built only when Make overhangs printable
+                // changed at least one layer on the plate; empty (zero cost) otherwise.
+                struct OverhangChanges
+                {
+                    GLModel           model;
+                    GLModel::Geometry geometry;          // CPU data waiting to be moved into the model
+                    bool              model_dirty{ false };
+                    std::vector<double> slab_z;          // print_z of each slab, ascending
+                    std::vector<size_t> slab_index_ends; // end index (exclusive) of each slab in the model
+                    bool              visible{ false };  // user toggle, kept across re-slices
+                };
+                OverhangChanges m_overhang_changes;
             };
 
             using OnAttachingHelio = std::function<void(size_t& length_of_line)>;

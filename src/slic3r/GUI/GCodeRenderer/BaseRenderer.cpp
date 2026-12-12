@@ -16,6 +16,9 @@
 #include "libslic3r/GCode/BedExcludeChecker.hpp"
 #include "libslic3r/Geometry/ConvexHull.hpp"
 #include "libslic3r/Print.hpp"
+#include "libslic3r/Layer.hpp"
+#include "libslic3r/Tesselate.hpp"
+#include "slic3r/GUI/Camera.hpp"
 #include "../Utils/HelioDragon.hpp"
 #include <imgui/imgui_internal.h>
 #include <GL/glew.h>
@@ -205,6 +208,8 @@ namespace Slic3r
             //}};
             const Color BaseRenderer::Wipe_Color = { 1.0f, 1.0f, 0.0f, 1.0f };
             const Color BaseRenderer::Neutral_Color = { 0.25f, 0.25f, 0.25f, 1.0f };
+            // BAMBUORCA: magenta, distinct from every Line Type color.
+            const Color BaseRenderer::Overhang_Changes_Color = { 0.95f, 0.22f, 0.78f, 1.0f };
 
             BaseRenderer::BaseRenderer()
             {
@@ -768,6 +773,9 @@ namespace Slic3r
                     update_shells_color_by_extruder(m_config);
                 }
                 m_print_statistics = gcode_result.print_statistics;
+                // BAMBUORCA: Make overhangs printable preview overlay (no-op when the feature changed nothing).
+                if (!only_gcode)
+                    load_overhang_changes(print);
                 if (m_time_estimate_mode != PrintEstimatedStatistics::ETimeMode::Normal) {
                     const float time = m_print_statistics.modes[static_cast<size_t>(m_time_estimate_mode)].time;
                     if (time == 0.0f ||
@@ -1290,6 +1298,11 @@ namespace Slic3r
                 BOOST_LOG_TRIVIAL(info) << boost::format("current result id %1% ") % m_last_result_id;
                 m_last_result_id = -1;
                 m_object_preview = ObjectPreviewState{};
+                // BAMBUORCA: drop overlay data; the GPU buffers are released on the next render (GL context is current there).
+                m_overhang_changes.geometry = GLModel::Geometry();
+                m_overhang_changes.slab_z.clear();
+                m_overhang_changes.slab_index_ends.clear();
+                m_overhang_changes.model_dirty = true;
                 m_conflict_result.reset();
                 m_gcode_check_result.reset();
                 filament_printable_reuslt.reset();
@@ -1504,6 +1517,184 @@ namespace Slic3r
                     [skip_wipe_tower](const GLVolume& volume) { return !skip_wipe_tower || !volume.is_wipe_tower; });
                 wxGetApp().unbind_shader();
                 glsafe(::glDepthMask(GL_TRUE));
+            }
+
+            void BaseRenderer::set_overhang_changes_visible(bool visible)
+            {
+                m_overhang_changes.visible = visible;
+                if (GLCanvas3D* canvas = wxGetApp().plater()->get_current_canvas3D()) {
+                    canvas->set_as_dirty();
+                    canvas->request_extra_frame();
+                }
+            }
+
+            void BaseRenderer::load_overhang_changes(const Print& print)
+            {
+                OverhangChanges& oc = m_overhang_changes;
+                oc.geometry = GLModel::Geometry();
+                oc.slab_z.clear();
+                oc.slab_index_ends.clear();
+                oc.model_dirty = true;
+
+                struct Slab
+                {
+                    double     print_z;
+                    double     bottom_z;
+                    ExPolygons polys; // scaled world XY
+                };
+                std::vector<Slab> slabs;
+                // Grow the highlight slightly so it wraps the extrusions that fill the added area
+                // instead of z-fighting with them.
+                const float  grow      = float(scale_(0.05));
+                const double z_epsilon = 0.005;
+                for (const PrintObject* object : print.objects()) {
+                    if (object == nullptr || !object->is_step_done(posSlice))
+                        continue;
+                    for (const Layer* layer : object->layers()) {
+                        if (layer == nullptr || layer->bambuorca_overhang_added.empty())
+                            continue;
+                        const ExPolygons grown = offset_ex(layer->bambuorca_overhang_added, grow);
+                        if (grown.empty())
+                            continue;
+                        for (const PrintInstance& instance : object->instances()) {
+                            Slab slab;
+                            slab.print_z  = layer->print_z;
+                            slab.bottom_z = layer->bottom_z();
+                            slab.polys    = grown;
+                            for (ExPolygon& ex : slab.polys)
+                                ex.translate(instance.shift);
+                            slabs.emplace_back(std::move(slab));
+                        }
+                    }
+                }
+                if (slabs.empty())
+                    return;
+                std::stable_sort(slabs.begin(), slabs.end(), [](const Slab& a, const Slab& b) { return a.print_z < b.print_z; });
+
+                GLModel::Geometry& g = oc.geometry;
+                g.format = { GLModel::PrimitiveType::Triangles, GLModel::Geometry::EVertexLayout::P3N3 };
+                // Safety cap so a pathological plate can never exhaust memory.
+                const size_t max_indices = size_t(30000000);
+                unsigned int next_vertex = 0;
+                auto add_triangles = [&g, &next_vertex](const std::vector<Vec3d>& tris, const Vec3f& normal) {
+                    for (size_t i = 0; i + 2 < tris.size(); i += 3) {
+                        g.add_vertex(Vec3f(tris[i].cast<float>()), normal);
+                        g.add_vertex(Vec3f(tris[i + 1].cast<float>()), normal);
+                        g.add_vertex(Vec3f(tris[i + 2].cast<float>()), normal);
+                        g.add_triangle(next_vertex, next_vertex + 1, next_vertex + 2);
+                        next_vertex += 3;
+                    }
+                };
+                auto add_walls = [&g, &next_vertex](const Polygon& poly, float z_bot, float z_top) {
+                    const size_t n = poly.points.size();
+                    if (n < 3)
+                        return;
+                    for (size_t i = 0; i < n; ++i) {
+                        const Vec2d a = unscale(poly.points[i]);
+                        const Vec2d b = unscale(poly.points[(i + 1) % n]);
+                        const Vec2d d = b - a;
+                        const double len = d.norm();
+                        if (len < 1e-6)
+                            continue;
+                        // Contours are CCW and holes CW, so the right-hand normal points out of the material.
+                        const Vec3f normal(float(d.y() / len), float(-d.x() / len), 0.0f);
+                        g.add_vertex(Vec3f(float(a.x()), float(a.y()), z_bot), normal);
+                        g.add_vertex(Vec3f(float(b.x()), float(b.y()), z_bot), normal);
+                        g.add_vertex(Vec3f(float(b.x()), float(b.y()), z_top), normal);
+                        g.add_vertex(Vec3f(float(a.x()), float(a.y()), z_top), normal);
+                        g.add_triangle(next_vertex, next_vertex + 1, next_vertex + 2);
+                        g.add_triangle(next_vertex, next_vertex + 2, next_vertex + 3);
+                        next_vertex += 4;
+                    }
+                };
+                for (const Slab& slab : slabs) {
+                    if (g.indices_count() > max_indices) {
+                        BOOST_LOG_TRIVIAL(warning) << "BambuOrca: overhang changes preview truncated at " << g.indices_count() << " indices";
+                        break;
+                    }
+                    const double z_top = slab.print_z + z_epsilon;
+                    const double z_bot = slab.bottom_z - z_epsilon;
+                    add_triangles(triangulate_expolygons_3d(slab.polys, z_top, NORMALS_UP), Vec3f::UnitZ());
+                    add_triangles(triangulate_expolygons_3d(slab.polys, z_bot, NORMALS_DOWN), Vec3f(-Vec3f::UnitZ()));
+                    for (const ExPolygon& ex : slab.polys) {
+                        add_walls(ex.contour, float(z_bot), float(z_top));
+                        for (const Polygon& hole : ex.holes)
+                            add_walls(hole, float(z_bot), float(z_top));
+                    }
+                    oc.slab_z.push_back(slab.print_z);
+                    oc.slab_index_ends.push_back(g.indices_count());
+                }
+                if (g.is_empty()) {
+                    oc.geometry = GLModel::Geometry();
+                    oc.slab_z.clear();
+                    oc.slab_index_ends.clear();
+                }
+                BOOST_LOG_TRIVIAL(info) << "BambuOrca: overhang changes preview, slabs " << oc.slab_index_ends.size() << " indices " << oc.geometry.indices_count();
+            }
+
+            void BaseRenderer::render_overhang_changes()
+            {
+                OverhangChanges& oc = m_overhang_changes;
+                if (oc.model_dirty) {
+                    // GL context is current here, so GPU buffers can be released and recreated safely.
+                    oc.model.reset();
+                    if (!oc.slab_index_ends.empty() && !oc.geometry.is_empty())
+                        oc.model.init_from(std::move(oc.geometry));
+                    oc.geometry = GLModel::Geometry();
+                    oc.model_dirty = false;
+                }
+                if (!oc.visible || oc.slab_index_ends.empty() || !oc.model.is_initialized())
+                    return;
+
+                // Follow the vertical layer slider: show only slabs inside the visible layer range.
+                size_t first_slab = 0;
+                size_t last_slab  = oc.slab_index_ends.size(); // exclusive
+                const std::vector<double> zs = get_layers_zs();
+                if (!zs.empty()) {
+                    const double eps = 0.015;
+                    const size_t lo_id = std::min<size_t>(m_layers_z_range[0], zs.size() - 1);
+                    const size_t hi_id = std::min<size_t>(std::max(m_layers_z_range[0], m_layers_z_range[1]), zs.size() - 1);
+                    const double z_lo = zs[lo_id] - eps;
+                    const double z_hi = zs[hi_id] + eps;
+                    first_slab = size_t(std::lower_bound(oc.slab_z.begin(), oc.slab_z.end(), z_lo) - oc.slab_z.begin());
+                    last_slab  = size_t(std::upper_bound(oc.slab_z.begin(), oc.slab_z.end(), z_hi) - oc.slab_z.begin());
+                }
+                if (first_slab >= last_slab)
+                    return;
+                const size_t index_begin = first_slab == 0 ? 0 : oc.slab_index_ends[first_slab - 1];
+                const size_t index_end   = oc.slab_index_ends[last_slab - 1];
+                if (index_end <= index_begin)
+                    return;
+
+                const auto& shader = wxGetApp().get_shader("gouraud_light");
+                if (shader == nullptr)
+                    return;
+
+                const GLboolean blend_was_enabled = ::glIsEnabled(GL_BLEND);
+                const GLboolean cull_was_enabled  = ::glIsEnabled(GL_CULL_FACE);
+                glsafe(::glEnable(GL_DEPTH_TEST));
+                glsafe(::glEnable(GL_BLEND));
+                glsafe(::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+                glsafe(::glDisable(GL_CULL_FACE));
+                glsafe(::glDepthMask(GL_FALSE));
+
+                wxGetApp().bind_shader(shader);
+                const Camera& camera = wxGetApp().plater()->get_camera();
+                const Transform3d& view_matrix = camera.get_view_matrix();
+                shader->set_uniform("view_model_matrix", view_matrix);
+                shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+                shader->set_uniform("normal_matrix", (Matrix3d)view_matrix.matrix().block(0, 0, 3, 3).inverse().transpose());
+                shader->set_uniform("emission_factor", 0.15f);
+                const Color& c = Overhang_Changes_Color;
+                oc.model.set_color(ColorRGBA(c[0], c[1], c[2], 0.55f));
+                oc.model.render_geometry(0, std::make_pair(index_begin, index_end));
+                wxGetApp().unbind_shader();
+
+                glsafe(::glDepthMask(GL_TRUE));
+                if (cull_was_enabled)
+                    glsafe(::glEnable(GL_CULL_FACE));
+                if (!blend_was_enabled)
+                    glsafe(::glDisable(GL_BLEND));
             }
 
             void BaseRenderer::render_slider(int canvas_width, int canvas_height)
@@ -2411,6 +2602,29 @@ namespace Slic3r
                     else if (type == EMoveType::Wipe)
                         append_option_item_with_type(type, Wipe_Color, _u8L("Wipe"), visible);
                     };
+                // BAMBUORCA: Support / Support interface / Support transition toggles for the Filament and
+                // Summary views. Same role flags as the Line Type rows, shown only when the plate has them.
+                auto append_support_items = [this, append_item](const std::vector<float>& offsets) {
+                    for (const ExtrusionRole role : { erSupportMaterial, erSupportMaterialInterface, erSupportTransition }) {
+                        if (std::find(m_roles.begin(), m_roles.end(), role) == m_roles.end())
+                            continue;
+                        const bool visible = is_extrusion_role_visible(role);
+                        append_item(EItemType::Rect, Extrusion_Role_Colors[static_cast<unsigned int>(role)],
+                            { { _u8L(ExtrusionEntity::role_to_string(role)), offsets[0] } }, true, visible, [this, role, visible]() {
+                                set_extrusion_role_visible(role, !visible);
+                                on_visibility_changed();
+                            });
+                    }
+                    };
+                // BAMBUORCA: "Overhang changes" toggle, shown only when Make overhangs printable changed the plate.
+                auto append_overhang_changes_item = [this, append_item](const std::vector<float>& offsets) {
+                    if (!has_overhang_changes())
+                        return;
+                    const bool visible = is_overhang_changes_visible();
+                    append_item(EItemType::Rect, Overhang_Changes_Color, { { _u8L("Overhang changes"), offsets[0] } }, true, visible, [this, visible]() {
+                        set_overhang_changes_visible(!visible);
+                        });
+                    };
                 // extrusion paths section -> items
                 switch (m_view_type)
                 {
@@ -2451,6 +2665,7 @@ namespace Slic3r
                                 });
                         }
                     }
+                    append_overhang_changes_item(offsets);
                     break;
                 }
                 case EViewType::Height: { append_range(m_p_extrusions->ranges.height, 2); break; }
@@ -3224,14 +3439,22 @@ namespace Slic3r
                     default: { assert(false); break; }
                     }
                 }
-                if (m_view_type == EViewType::ColorPrint) {
+                if (m_view_type == EViewType::ColorPrint || m_view_type == EViewType::Summary) {
                     ImGui::Spacing();
                     ImGui::Dummy({ window_padding, window_padding });
                     ImGui::SameLine();
                     offsets = calculate_offsets({ { _u8L("Options"), { ""}}, { _u8L("Display"), {""}} }, icon_size);
                     append_headers({ {_u8L("Options"), offsets[0] }, { _u8L("Display"), offsets[1]} });
-                    for (auto item : options_items)
-                        append_option_item(item, offsets);
+                    if (m_view_type == EViewType::ColorPrint) {
+                        for (auto item : options_items)
+                            append_option_item(item, offsets);
+                    }
+                    else {
+                        // BAMBUORCA: Summary view gets Seams (plus Support and Overhang changes below).
+                        append_option_item(EMoveType::Seam, offsets);
+                    }
+                    append_support_items(offsets);
+                    append_overhang_changes_item(offsets);
                 }
                 ImGui::Dummy({ window_padding, window_padding });
                 ImGuiWindow* legend_window = ImGui::GetCurrentWindow();

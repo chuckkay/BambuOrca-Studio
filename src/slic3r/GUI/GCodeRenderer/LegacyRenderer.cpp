@@ -345,6 +345,8 @@ namespace Slic3r {
                 if (m_roles.empty())
                     return;
                 render_toolpaths();
+                // BAMBUORCA: Make overhangs printable "Overhang changes" overlay (no-op unless toggled on).
+                render_overhang_changes();
                 //render_shells();
                 render_legend(m_legend_height, canvas_width, canvas_height, right_margin);
                 if (m_user_mode != wxGetApp().get_mode()) {

@@ -193,6 +193,10 @@ public:
     std::vector<std::pair<ExPolygon, int>> loverhangs_with_type;
     BoundingBox             loverhangs_bbox;
     std::vector<LoopNode>   loop_nodes;
+    // BAMBUORCA: exact material that "Make overhangs printable" added to this layer
+    // (scaled object coordinates, same frame as lslices). Empty unless the feature
+    // changed this layer. Read only by the Preview "Overhang changes" overlay.
+    ExPolygons              bambuorca_overhang_added;
     size_t                  region_count() const { return m_regions.size(); }
     const LayerRegion*      get_region(int idx) const { return m_regions[idx]; }
     LayerRegion*            get_region(int idx) { return m_regions[idx]; }
