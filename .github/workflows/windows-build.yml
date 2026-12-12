@@ -83,6 +83,10 @@ jobs:
         run: |
           choco install nsis --no-progress
           choco install pkgconfiglite --no-progress
+          # Chocolatey puts NSIS in Program Files (x86)\NSIS but does not add it to
+          # this job's PATH, so later steps could not find makensis (run #6).
+          'C:\Program Files (x86)\NSIS' | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
+          'C:\Program Files\NSIS' | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
 
       - name: Setup MSVC
         uses: microsoft/setup-msbuild@v2
@@ -115,18 +119,34 @@ jobs:
           Compress-Archive -Path "${{ github.workspace }}\install-dir\*" -DestinationPath $name
           "zip=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
-      - name: Build NSIS installer
-        shell: pwsh
-        run: |
-          $out = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
-          makensis /DINSTALL_PAYLOAD="${{ github.workspace }}\install-dir" /DOUTFILE="$out" scripts\nsis\BambuOrca-Studio.nsi
-          "setup=$out" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v4
         with:
           name: BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_portable
           path: ${{ github.workspace }}\${{ env.zip }}
+
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $out = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
+          # Locate makensis.exe explicitly instead of relying on PATH.
+          $makensis = $null
+          $cmd = Get-Command makensis -ErrorAction SilentlyContinue
+          if ($cmd) { $makensis = $cmd.Source }
+          if (-not $makensis) {
+            foreach ($candidate in @('C:\Program Files (x86)\NSIS\makensis.exe', 'C:\Program Files\NSIS\makensis.exe')) {
+              if (Test-Path $candidate) { $makensis = $candidate; break }
+            }
+          }
+          if (-not $makensis) {
+            Write-Error "makensis.exe not found on PATH, in C:\Program Files (x86)\NSIS, or in C:\Program Files\NSIS. Is the NSIS install step working?"
+            exit 1
+          }
+          Write-Host "Using makensis: $makensis"
+          & $makensis /V3 "/DINSTALL_PAYLOAD=${{ github.workspace }}\install-dir" "/DOUTFILE=$out" scripts\nsis\BambuOrca-Studio.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path $out)) { Write-Error "makensis finished but $out was not created."; exit 1 }
+          "setup=$out" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
