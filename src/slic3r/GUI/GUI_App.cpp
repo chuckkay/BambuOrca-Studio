@@ -78,6 +78,8 @@
 #include "libslic3r/Log.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "bambuorca/gui/BambuOrcaPluginsDialog.hpp"
+#include "BambuOrcaUpdater.hpp"
+#include "BambuOrcaVersion.hpp"
 #include "libslic3r/Thread.hpp"
 #include "libslic3r/miniz_extension.hpp"
 #include "libslic3r/Utils.hpp"
@@ -284,7 +286,7 @@ bool is_associate_files(std::wstring extend)
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
-    std::wstring prog_id             = L" Bambu.Studio.1";
+    std::wstring prog_id             = L"BambuOrca.Studio.1"; // BAMBUORCA: own ProgID, keeps Bambu Studio file associations
     std::wstring reg_base            = L"Software\\Classes";
     std::wstring reg_extension       = reg_base + L"\\." + extend;
 
@@ -330,6 +332,9 @@ public:
         m_constant_text.init(Label::Body_16);
         scale_font(m_constant_text.title_font, 2.0f);
         scale_font(m_constant_text.version_font, 1.2f);
+        // BAMBUORCA: fork / upstream version lines.
+        scale_font(m_constant_text.fork_font, 1.15f);
+        scale_font(m_constant_text.upstream_font, 1.0f);
 
         // this font will be used for the action string
         m_action_font = m_constant_text.credits_font;
@@ -376,12 +381,18 @@ public:
         wxImage probe = bmp.ConvertToImage();
         const bool branded = probe.IsOk() && probe.GetWidth() > 8 && probe.GetRed(4, 4) < 40 && probe.GetBlue(4, 4) < 80;
         if (branded) {
-            // Wordmark is already on the splash. Keep the light band for the version and status line.
-            const int band_top = bmp.GetHeight() - FromDIP(64 * m_scale);
-            memDc.SetFont(m_constant_text.version_font);
-            memDc.SetTextForeground(wxColour(70, 90, 92));
-            memDc.DrawLabel(m_constant_text.version, wxRect(0, band_top, width, FromDIP(22 * m_scale)), wxALIGN_CENTER);
-            m_action_line_y_position = band_top + FromDIP(24 * m_scale);
+            // BAMBUORCA: the wordmark is already on the splash. Fork version and the Bambu /
+            // Orca versions go on the dark field under the subtitle, in high-contrast text;
+            // the light band at the bottom keeps the loading status line.
+            // Positions are in the 480x480 DIP space of bambuorca_splash.png
+            // (subtitle ends near y 330, green rule at y 404, light band from y 408).
+            memDc.SetFont(m_constant_text.fork_font);
+            memDc.SetTextForeground(wxColour(240, 248, 247));
+            memDc.DrawLabel(m_constant_text.fork_line, wxRect(0, FromDIP(336 * m_scale), width, FromDIP(28 * m_scale)), wxALIGN_CENTER);
+            memDc.SetFont(m_constant_text.upstream_font);
+            memDc.SetTextForeground(wxColour(126, 214, 200));
+            memDc.DrawLabel(m_constant_text.upstream_line, wxRect(0, FromDIP(366 * m_scale), width, FromDIP(24 * m_scale)), wxALIGN_CENTER);
+            m_action_line_y_position = bmp.GetHeight() - FromDIP(44 * m_scale);
             return;
         }
 
@@ -405,6 +416,10 @@ public:
         memDc.SetFont(m_constant_text.version_font);
         memDc.SetTextForeground(StateColor::darkModeColorFor(wxColor(134, 134, 134)));
         memDc.DrawLabel(m_constant_text.version, version_rect, wxALIGN_LEFT | wxALIGN_BOTTOM);
+        // BAMBUORCA: upstream versions under the title on the plain (unbranded) splash.
+        memDc.SetFont(m_constant_text.upstream_font);
+        memDc.DrawLabel(m_constant_text.upstream_line,
+                        wxRect(0, top_margin + title_height + FromDIP(8 * m_scale), width, FromDIP(24 * m_scale)), wxALIGN_CENTER);
 
 #if BBL_INTERNAL_TESTING
         wxString versionText = BBL_INTERNAL_TESTING == 1 ? _L("Internal Version") : _L("Beta Version");
@@ -515,18 +530,24 @@ private:
         wxString title;
         wxString version;
         wxString credits;
+        wxString fork_line;     // BAMBUORCA: "BambuOrca-Studio v1.0.0"
+        wxString upstream_line; // BAMBUORCA: "Bambu Studio 02.09.02.62  |  OrcaSlicer 2.5.3"
 
         wxFont   title_font;
         wxFont   version_font;
         wxFont   credits_font;
+        wxFont   fork_font;
+        wxFont   upstream_font;
 
         void init(wxFont init_font)
         {
             // title
             title = wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME;
 
-            // dynamically get the version to display
-            version = _L("V") + " " + GUI_App::format_display_version();
+            // BAMBUORCA: show the fork version; the Bambu base version is on upstream_line.
+            version = _L("V") + " " + wxString::FromUTF8(BAMBUORCA_FORK_VERSION);
+            fork_line     = wxString::FromUTF8(BAMBUORCA_FORK_DISPLAY);
+            upstream_line = wxString::FromUTF8(BAMBUORCA_UPSTREAM_DISPLAY);
 
             // credits infornation
             credits = "";
@@ -534,6 +555,8 @@ private:
             title_font = Label::Head_16;
             version_font = Label::Body_16;
             credits_font = init_font;
+            fork_font     = Label::Head_16;
+            upstream_font = Label::Body_14;
         }
     }
     m_constant_text;
@@ -2917,7 +2940,8 @@ std::map<std::string, std::string> GUI_App::get_extra_header()
 {
     std::map<std::string, std::string> extra_headers;
     extra_headers.insert(std::make_pair("X-BBL-Client-Type", "slicer"));
-    extra_headers.insert(std::make_pair("X-BBL-Client-Name", SLIC3R_APP_NAME));
+    // BAMBUORCA: Bambu cloud/login expect the stock client name, not the fork name.
+    extra_headers.insert(std::make_pair("X-BBL-Client-Name", "BambuStudio"));
     extra_headers.insert(std::make_pair("X-BBL-Client-Version", VersionInfo::convert_full_version(SLIC3R_VERSION)));
 #if defined(__WINDOWS__)
 #ifdef _M_X64
@@ -6491,6 +6515,13 @@ bool GUI_App::check_send_print_version_policy()
 
 void GUI_App::check_new_version(bool show_tips, int by_user)
 {
+#ifndef BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK
+    // BAMBUORCA: check the fork's GitHub Releases (chuckkay/BambuOrca-Studio), never
+    // Bambu's update server, so an official Bambu Studio build is not offered over
+    // the fork. Startup (show_tips == false, by_user == 0) stays silent unless a
+    // newer fork release exists; Help > Check for Update always answers.
+    BambuOrcaUpdater::check_for_update(show_tips || by_user != 0);
+#else
     std::string platform = "windows";
 
 #ifdef __WINDOWS__
@@ -6559,10 +6590,16 @@ void GUI_App::check_new_version(bool show_tips, int by_user)
             handle_http_error(status, body);
             BOOST_LOG_TRIVIAL(error) << "check new version error" << body;
     }).perform();
+#endif // BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK
 }
 
 void GUI_App::check_beta_version(bool show_tips_when_no_beta)
 {
+#ifndef BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK
+    // BAMBUORCA: no Bambu Studio beta channel (bambulab/BambuStudio GitHub releases)
+    // in the fork; BambuOrcaUpdater handles updates.
+    (void) show_tips_when_no_beta;
+#else
     // When the beta channel is off the stable callers have already shown the toast
     // (see check_update / check_new_version), so we just bail out here.
     if (app_config->get("enable_beta_version_update") != "true") {
@@ -6693,6 +6730,7 @@ void GUI_App::check_beta_version(bool show_tips_when_no_beta)
                 handle_http_error(status, body);
                 BOOST_LOG_TRIVIAL(error) << "check new version error" << body;
             }).perform();
+#endif // BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK
 }
 
 void GUI_App::check_cert()
@@ -9437,7 +9475,7 @@ void GUI_App::associate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Bambu.Studio.1";
+    std::wstring prog_id = L"BambuOrca.Studio.1"; // BAMBUORCA: own ProgID, keeps Bambu Studio file associations
     std::wstring prog_desc = L"BambuOrca-Studio";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
@@ -9460,7 +9498,7 @@ void GUI_App::disassociate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Bambu.Studio.1";
+    std::wstring prog_id = L"BambuOrca.Studio.1"; // BAMBUORCA: own ProgID, keeps Bambu Studio file associations
     std::wstring prog_desc = L"BambuOrca-Studio";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";

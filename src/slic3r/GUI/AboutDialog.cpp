@@ -5,6 +5,7 @@
 #include "libslic3r/BuildInfo.hpp"
 #include "GUI.hpp"
 #include "GUI_App.hpp"
+#include "BambuOrcaVersion.hpp"
 #include "MainFrame.hpp"
 #include "format.hpp"
 #include "Widgets/Button.hpp"
@@ -284,7 +285,8 @@ AboutDialog::AboutDialog()
     // version
     {
         vesizer->Add(0, FromDIP(165), 1, wxEXPAND, FromDIP(5));
-        auto version_text = GUI_App::format_display_version();
+        // BAMBUORCA: fork version first; the Bambu / Orca versions go on the line below.
+        auto version_text = std::string(BAMBUORCA_FORK_VERSION);
 #if BBL_INTERNAL_TESTING
         wxString versionText    = BBL_INTERNAL_TESTING == 1 ? _L("Internal Version") : _L("Beta Version");
         auto     version_string = versionText + " " + std::string(version_text);
@@ -303,6 +305,14 @@ AboutDialog::AboutDialog()
         version->SetForegroundColour(wxColour("#FFFFFD"));
         version->SetBackgroundColour(wxColour("#00AF42"));
         vesizer->Add(version, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));
+        // BAMBUORCA: upstream versions this fork is built from.
+        wxStaticText* upstream_version = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(BAMBUORCA_UPSTREAM_DISPLAY), wxDefaultPosition, wxDefaultSize);
+        wxFont upstream_font = version_font;
+        upstream_font.SetPointSize(FromDIP(11));
+        upstream_version->SetFont(upstream_font);
+        upstream_version->SetForegroundColour(wxColour("#FFFFFD"));
+        upstream_version->SetBackgroundColour(wxColour("#00AF42"));
+        vesizer->Add(upstream_version, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));
 #if BBL_INTERNAL_TESTING
         wxString plugin_version = wxString::Format("Plugin Version: %s", wxGetApp().getAgent() ? wxGetApp().getAgent()->get_version() : "");
         wxStaticText *plugin_version_text = new wxStaticText(this, wxID_ANY, plugin_version, wxDefaultPosition, wxDefaultSize);
@@ -435,7 +445,8 @@ void AboutDialog::onCopyrightBtn(wxEvent &)
 void AboutDialog::onCopyToClipboard(wxEvent&)
 {
     wxTheClipboard->Open();
-    wxTheClipboard->SetData(new wxTextDataObject(_L("Version") + " " + GUI_App::format_display_version()));
+    // BAMBUORCA: fork version plus the Bambu / Orca versions.
+    wxTheClipboard->SetData(new wxTextDataObject(wxString::FromUTF8(BAMBUORCA_FORK_DISPLAY " (" BAMBUORCA_UPSTREAM_DISPLAY ")")));
     wxTheClipboard->Close();
 }
 

@@ -186,3 +186,11 @@ These keep their paths so existing `load_svg("BambuStudio")` and `BambuStudioTit
 - `scripts/nsis/BambuOrca-Studio.nsi`
 
 Windows resource scripts point their icon at `BambuOrca-Studio.ico` and `OriginalFilename` at `BambuOrca-Studio.exe`. The Linux `.desktop` file is still named `BambuStudio.desktop` (the CMake install path) and its `Name`, `Icon`, and `Exec` are `BambuOrca-Studio` / `bambuorca-studio`. The hicolor icon install name is `BambuOrca-Studio.png`.
+
+## Versions and updates
+
+`bambuorca_version.inc` is the single source of the fork version (`BAMBUORCA_FORK_VERSION`, major.minor.patch) and the OrcaSlicer version the ported features come from. The Bambu Studio base version is `SLIC3R_VERSION` from upstream `version.inc`. `cmake/BambuOrcaIdentity.cmake` turns them into compile definitions; `src/slic3r/GUI/BambuOrcaVersion.hpp` builds the display strings.
+
+- Splash screen: `BambuOrca-Studio v<fork>` and `Bambu Studio <bambu>  |  OrcaSlicer <orca>` under the wordmark. The About dialog shows the same.
+- Updates: Bambu's update server and beta channel are compiled out (`BAMBUORCA_USE_UPSTREAM_UPDATE_CHECK` is not defined). `src/slic3r/GUI/BambuOrcaUpdater.cpp` reads `https://api.github.com/repos/chuckkay/BambuOrca-Studio/releases/latest` at startup (silent unless newer) and from Help > Check for Update. Yes downloads the `*Setup*.exe` asset to `%TEMP%`, runs it with `/D=<folder of the running exe>` and closes the app.
+- Releasing: bump `BAMBUORCA_FORK_VERSION`, commit, then run the Windows build workflow with `publish_release` ticked (or push tag `v<version>`). CI refuses a tag that does not match the file, so installed copies never loop on an update.

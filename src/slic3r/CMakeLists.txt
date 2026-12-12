@@ -845,6 +845,12 @@ endif ()
 
 # BAMBUORCA: local plugin engine and the plugins dialog.
 bambuorca_attach_gui_sources()
+# BAMBUORCA: fork version constants and the GitHub Releases update check.
+list(APPEND SLIC3R_GUI_SOURCES
+    GUI/BambuOrcaVersion.hpp
+    GUI/BambuOrcaUpdater.cpp
+    GUI/BambuOrcaUpdater.hpp
+)
 
 # MSVC+Ninja embeds debug info in every object (/Z7, see top-level CMakeLists),
 # which pushes a static libslic3r_gui.lib past the 4 GB .lib format limit

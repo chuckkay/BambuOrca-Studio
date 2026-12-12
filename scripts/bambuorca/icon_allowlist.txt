@@ -1,0 +1,16 @@
+# Icon names that upstream Bambu Studio itself references but does not ship
+# (checked against bambulab/BambuStudio master on 2026-12-12), or name prefixes
+# that the code completes at run time. check_icons.py skips only these exact names.
+# Do not add BambuOrca-Studio icons here: add the missing .svg instead.
+Big_Nozzle_HH_01_0
+Big_Nozzle_HS_01_0
+Nozzle_HH_01_0
+Nozzle_HS_01_0
+big_
+four_slot
+hum_level
+hum_level1
+param_type
+printer_preview_
+single_slot
+topbar_logo

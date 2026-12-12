@@ -345,6 +345,22 @@ if (WIN32)
         install(TARGETS BambuStudio_app_gui RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}")
     endif ()
     install(FILES ${output_dlls_${build_type}} DESTINATION "${CMAKE_INSTALL_PREFIX}")
+    # BAMBUORCA: embedded CPython for the local plugin engine. python312.dll sits next to
+    # the exe for the loader; <exe dir>/python is the Python home PythonInterpreter looks
+    # for (it needs Lib/encodings and python312.dll there). Headers, import libs and
+    # PDBs are build-only. _bundled_python_root comes from cmake/BambuOrcaPlugins.cmake.
+    if (BAMBUORCA_PYTHON_PLUGINS AND _bundled_python_root)
+        install(FILES "${_bundled_python_root}/python${_bundled_python_abi}.dll" DESTINATION "${CMAKE_INSTALL_PREFIX}")
+        if (EXISTS "${_bundled_python_root}/python3.dll")
+            install(FILES "${_bundled_python_root}/python3.dll" DESTINATION "${CMAKE_INSTALL_PREFIX}")
+        endif ()
+        install(DIRECTORY "${_bundled_python_root}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/python"
+            PATTERN "include" EXCLUDE
+            PATTERN "libs" EXCLUDE
+            PATTERN "*.pdb" EXCLUDE
+            PATTERN "__pycache__" EXCLUDE
+        )
+    endif ()
 else ()
     if (APPLE)
     else()

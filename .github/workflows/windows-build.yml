@@ -3,12 +3,24 @@
 # the local plugin engine needs, then the application.
 name: Windows build
 
+# Never runs on a branch push. Start it by hand (Actions > Windows build > Run
+# workflow) or by pushing a tag v<BAMBUORCA_FORK_VERSION>. A tag push, or a manual
+# run with publish_release ticked, publishes a GitHub Release that the in-app
+# update check (src/slic3r/GUI/BambuOrcaUpdater.cpp) offers to installed copies.
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub Release (Setup.exe + portable ZIP) so installed copies offer the update"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag. Leave empty to use v<BAMBUORCA_FORK_VERSION> from bambuorca_version.inc (must match it)"
+        type: string
+        default: ""
   push:
     tags:
       - "v*"
-      - "V*"
 
 permissions:
   contents: read
@@ -28,6 +40,26 @@ jobs:
         with:
           lfs: true
           submodules: false
+
+      - name: Preflight (fork version, release tag, icons)
+        shell: pwsh
+        env:
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+        run: |
+          $text = Get-Content bambuorca_version.inc -Raw
+          if ($text -notmatch 'set\(BAMBUORCA_FORK_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"\)') {
+            Write-Error "bambuorca_version.inc has no major.minor.patch BAMBUORCA_FORK_VERSION"; exit 1
+          }
+          $expected = "v" + $matches[1]
+          Write-Host "BambuOrca-Studio fork version: $expected"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne $expected) {
+            Write-Error "Tag ${{ github.ref_name }} does not match bambuorca_version.inc ($expected). Bump the file or fix the tag."; exit 1
+          }
+          if ($env:RELEASE_TAG_INPUT -and $env:RELEASE_TAG_INPUT -ne $expected) {
+            Write-Error "release_tag $env:RELEASE_TAG_INPUT does not match bambuorca_version.inc ($expected)."; exit 1
+          }
+          python scripts/bambuorca/check_icons.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Cache dependency prefix
         id: cache_deps
@@ -64,6 +96,8 @@ jobs:
     needs: deps
     runs-on: windows-latest
     timeout-minutes: 180
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,30 +143,99 @@ jobs:
         shell: pwsh
         run: |
           $text = Get-Content version.inc -Raw
-          if ($text -match 'set\(SLIC3R_VERSION "(.*?)"\)') { $ver = $matches[1] } else { $ver = "unknown" }
-          "ver=$ver" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          if ($text -match 'set\(SLIC3R_VERSION "(.*?)"\)') { $bambu = $matches[1] } else { Write-Error "SLIC3R_VERSION not found in version.inc"; exit 1 }
+          $fork_text = Get-Content bambuorca_version.inc -Raw
+          if ($fork_text -match 'set\(BAMBUORCA_FORK_VERSION "(.*?)"\)') { $fork = $matches[1] } else { Write-Error "BAMBUORCA_FORK_VERSION not found"; exit 1 }
+          if ($fork_text -match 'set\(BAMBUORCA_UPSTREAM_ORCA_VERSION "(.*?)"\)') { $orca = $matches[1] } else { Write-Error "BAMBUORCA_UPSTREAM_ORCA_VERSION not found"; exit 1 }
+          "ver=$bambu" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          "bambu=$bambu" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          "fork=$fork" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          "orca=$orca" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          "tag=v$fork" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Host "BambuOrca-Studio v$fork (Bambu Studio $bambu + OrcaSlicer $orca)"
+
+      - name: Bundle uv (plugin package installer)
+        shell: pwsh
+        run: |
+          # Pinned astral-sh/uv release; PythonInterpreter::bundled_uv_path() looks for
+          # <resources>/tools/uv/uv.exe. Plugins that pip-install packages need it.
+          $uvVersion = "0.13.15"
+          $uvSha256 = "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+          $zip = Join-Path $env:RUNNER_TEMP "uv-x86_64-pc-windows-msvc.zip"
+          Invoke-WebRequest -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $uvSha256) { Write-Error "uv $uvVersion SHA256 mismatch: $hash"; exit 1 }
+          $unpack = Join-Path $env:RUNNER_TEMP "uv-unpack"
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack -Force
+          $dest = "${{ github.workspace }}\install-dir\resources\tools\uv"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -LiteralPath (Join-Path $unpack "uv.exe") -Destination (Join-Path $dest "uv.exe") -Force
+
+      - name: Verify install-dir
+        shell: pwsh
+        run: |
+          $root = "${{ github.workspace }}\install-dir"
+          $required = @(
+            "BambuOrca-Studio.exe",
+            "BambuStudio.dll",
+            "python312.dll",
+            "python\python.exe",
+            "python\python312.dll",
+            "python\Lib\encodings\__init__.py",
+            "resources\images\param_overhang.svg",
+            "resources\images\bambuorca_splash.png",
+            "resources\tools\uv\uv.exe"
+          )
+          $missing = @()
+          foreach ($rel in $required) {
+            $path = Join-Path $root $rel
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+              $size = (Get-Item -LiteralPath $path).Length
+              if ($size -le 0) { $missing += "$rel (empty)" } else { Write-Host "ok  $rel ($size bytes)" }
+            } else { $missing += $rel }
+          }
+          if ($missing.Count -gt 0) {
+            Write-Error ("install-dir is missing: " + ($missing -join ", "))
+            exit 1
+          }
 
       - name: Pack portable ZIP
         shell: pwsh
         run: |
-          $name = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_portable.zip"
+          $name = "BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_portable.zip"
           Compress-Archive -Path "${{ github.workspace }}\install-dir\*" -DestinationPath $name
           "zip=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_portable
+          name: BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_portable
           path: ${{ github.workspace }}\${{ env.zip }}
 
       - name: Build NSIS installer
         shell: pwsh
         run: |
-          $name = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
+          $name = "BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_Setup.exe"
           # NSIS resolves a relative OutFile against the .nsi file's folder, so a bare
           # filename landed in scripts\nsis\ and Test-Path in the repo root failed (run #7).
           # Pass an absolute path in the repo root instead.
           $out = Join-Path "${{ github.workspace }}" $name
+          # Uninstall list: exactly the files and folders in the payload, deepest first,
+          # so the uninstaller never removes anything it did not install.
+          $payload = (Resolve-Path "${{ github.workspace }}\install-dir").Path.TrimEnd('\')
+          $list = Join-Path $env:RUNNER_TEMP "bambuorca_uninstall_list.nsh"
+          $lines = New-Object System.Collections.Generic.List[string]
+          Get-ChildItem -LiteralPath $payload -Recurse -File -Force | ForEach-Object {
+            $rel = $_.FullName.Substring($payload.Length + 1).Replace('$', '$$')
+            $lines.Add('  Delete "$INSTDIR\' + $rel + '"')
+          }
+          Get-ChildItem -LiteralPath $payload -Recurse -Directory -Force |
+            Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+              $rel = $_.FullName.Substring($payload.Length + 1).Replace('$', '$$')
+              $lines.Add('  RMDir "$INSTDIR\' + $rel + '"')
+            }
+          [System.IO.File]::WriteAllLines($list, $lines, (New-Object System.Text.UTF8Encoding($true)))
+          Write-Host "Uninstall list: $($lines.Count) entries"
           # Locate makensis.exe explicitly instead of relying on PATH.
           $makensis = $null
           $cmd = Get-Command makensis -ErrorAction SilentlyContinue
@@ -147,7 +250,7 @@ jobs:
             exit 1
           }
           Write-Host "Using makensis: $makensis"
-          & $makensis /V3 "/DINSTALL_PAYLOAD=${{ github.workspace }}\install-dir" "/DOUTFILE=$out" scripts\nsis\BambuOrca-Studio.nsi
+          & $makensis /V3 "/DINSTALL_PAYLOAD=${{ github.workspace }}\install-dir" "/DOUTFILE=$out" "/DUNINSTALL_LIST=$list" "/DAPP_VERSION=${{ steps.version.outputs.fork }}" scripts\nsis\BambuOrca-Studio.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path $out)) { Write-Error "makensis finished but $out was not created."; exit 1 }
           "setup=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
@@ -155,5 +258,45 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup
+          name: BambuOrca-Studio_v${{ steps.version.outputs.fork }}_Windows_x64_Setup
           path: ${{ github.workspace }}\${{ env.setup }}
+
+      - name: Publish GitHub Release
+        if: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag   = "${{ steps.version.outputs.tag }}"
+          $fork  = "${{ steps.version.outputs.fork }}"
+          $bambu = "${{ steps.version.outputs.bambu }}"
+          $orca  = "${{ steps.version.outputs.orca }}"
+          $title = "BambuOrca-Studio $tag (Bambu Studio $bambu + OrcaSlicer $orca)"
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          $notes = @(
+            "BambuOrca-Studio $tag",
+            "",
+            "- BambuOrca-Studio version: $fork",
+            "- Bambu Studio base: $bambu",
+            "- OrcaSlicer features from: $orca (local Python plugins, Make overhangs printable)",
+            "",
+            "Downloads:",
+            "- ${{ env.setup }}: Windows installer. BambuOrca-Studio's Help > Check for Update downloads and runs this one.",
+            "- ${{ env.zip }}: portable ZIP, unzip anywhere and run BambuOrca-Studio.exe.",
+            "",
+            "Built from commit ${{ github.sha }}."
+          )
+          [System.IO.File]::WriteAllLines($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
+          $setup = Join-Path "${{ github.workspace }}" "${{ env.setup }}"
+          $zip   = Join-Path "${{ github.workspace }}" "${{ env.zip }}"
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag exists; updating title, notes and assets."
+            gh release edit $tag --repo "${{ github.repository }}" --title $title --notes-file $notesPath --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release upload $tag $setup $zip --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag $setup $zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --title $title --notes-file $notesPath --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
