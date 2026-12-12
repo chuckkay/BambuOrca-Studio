@@ -27,9 +27,12 @@
 #include "Format/STL.hpp"
 #include "Format/OBJ.hpp"
 #include "TexturePainting.hpp"
+// BambuOrca: OrcaSlicer Texture Displacement (3D surface textures)
+#include "TextureDisplacementTypes.hpp"
 
 #include "Calib.hpp"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -779,6 +782,19 @@ enum class En3mfType : int {
     From_Other
 };
 
+// BambuOrca (OrcaSlicer Texture Displacement): a volume's paint, saved before its mesh is replaced so it
+// can be remapped onto the new triangles (ModelVolume::save_painting() / restore_painting()). Defined here
+// rather than inside TriangleSelector (as OrcaSlicer does) because TriangleSelector.hpp includes Model.hpp;
+// TriangleSelector::SavedPainting is an alias for it.
+struct SavedPainting {
+    using PaintData = std::pair<std::vector<std::pair<int, int>>, std::vector<bool>>;
+    TriangleMesh mesh; // the mesh the paint was made on
+    PaintData    supported;
+    PaintData    seam;
+    PaintData    mmu;
+    PaintData    fuzzy;
+};
+
 class FacetsAnnotation final : public ObjectWithTimestamp {
 public:
     // Assign the content if the timestamp differs, don't assign an ObjectID.
@@ -786,6 +802,8 @@ public:
     void assign(FacetsAnnotation&& rhs) { if (! this->timestamp_matches(rhs)) { m_data = std::move(rhs.m_data); this->copy_timestamp(rhs); } }
     const std::pair<std::vector<std::pair<int, int>>, std::vector<bool>>& get_data() const throw() { return m_data; }
     bool set(const TriangleSelector& selector);
+    // BambuOrca (OrcaSlicer Texture Displacement): replace the paint data directly.
+    void set_data(std::pair<std::vector<std::pair<int, int>>, std::vector<bool>> data) { m_data = std::move(data); this->touch(); }
     indexed_triangle_set get_facets(const ModelVolume& mv, EnforcerBlockerType type) const;
     // BBS
     void get_facets(const ModelVolume& mv, std::vector<indexed_triangle_set>& facets_per_type) const;
@@ -1014,6 +1032,68 @@ public:
 
      // List of fuzzy skin
     FacetsAnnotation fuzzy_skin_facets;
+
+    // BambuOrca (OrcaSlicer Texture Displacement): save the support/seam/colour/fuzzy-skin paint before the
+    // mesh is replaced, and remap it onto the new mesh afterwards (TriangleSelector::remap_painting()).
+    std::optional<SavedPainting> save_painting() const;
+    void restore_painting(const std::optional<SavedPainting> &saved, bool keep_existing_paint = false);
+
+    // BambuOrca (OrcaSlicer Texture Displacement): one independent paint mask per texture-displacement
+    // layer slot. A triangle may be painted (ENFORCER) in more than one of these at once - that overlap
+    // is what makes the layers blend. Plain named fields rather than std::array<FacetsAnnotation, N>
+    // because FacetsAnnotation's constructors are private and friended only to ModelVolume.
+    FacetsAnnotation texture_displacement_facets_0;
+    FacetsAnnotation texture_displacement_facets_1;
+    FacetsAnnotation texture_displacement_facets_2;
+    FacetsAnnotation texture_displacement_facets_3;
+    FacetsAnnotation texture_displacement_facets_4;
+    FacetsAnnotation texture_displacement_facets_5;
+    FacetsAnnotation texture_displacement_facets_6;
+    FacetsAnnotation texture_displacement_facets_7;
+
+    FacetsAnnotation& texture_displacement_facet(int slot) {
+        switch (slot) {
+        case 0: return texture_displacement_facets_0;
+        case 1: return texture_displacement_facets_1;
+        case 2: return texture_displacement_facets_2;
+        case 3: return texture_displacement_facets_3;
+        case 4: return texture_displacement_facets_4;
+        case 5: return texture_displacement_facets_5;
+        case 6: return texture_displacement_facets_6;
+        default: assert(slot == 7); return texture_displacement_facets_7;
+        }
+    }
+    const FacetsAnnotation& texture_displacement_facet(int slot) const { return const_cast<ModelVolume*>(this)->texture_displacement_facet(slot); }
+
+    bool texture_displacement_facets_ids_valid() const {
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+            if (!texture_displacement_facet(i).id().valid() || texture_displacement_facet(i).id() == this->id())
+                return false;
+        return true;
+    }
+    bool texture_displacement_facets_ids_invalid() const {
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+            if (texture_displacement_facet(i).id().valid())
+                return false;
+        return true;
+    }
+    bool texture_displacement_facets_all_empty() const {
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+            if (!texture_displacement_facet(i).empty())
+                return false;
+        return true;
+    }
+
+    // Texture assets (height maps) and their projection/displacement parameters (UI insertion order;
+    // baking applies them in TextureDisplacementLayer::slot order).
+    std::vector<TextureDisplacementLayer> texture_displacement_layers;
+    // Whole-stack displacement settings (border handling, post-process smoothing).
+    TextureDisplacementOptions texture_displacement_options;
+    // OrcaSlicer keeps per-corner UVs imported with a model here (TextureProjectionMethod::ModelUV).
+    // Bambu Studio's loaders do not fill it yet, so it stays empty and ModelUV layers have no UVs.
+    std::vector<Vec2f> texture_uv;
+    bool has_texture_uv() const { return !texture_uv.empty() && texture_uv.size() == mesh().its.indices.size() * 3; }
+    void reset_texture_uv() { texture_uv.clear(); }
     // BBS: quick access for volume extruders, 1 based
     mutable std::vector<int> mmuseg_extruders;
     mutable Timestamp        mmuseg_ts;
@@ -1175,8 +1255,11 @@ public:
         this->fuzzy_skin_facets.set_new_unique_id();
         this->seam_facets.set_new_unique_id();
         this->mmu_segmentation_facets.set_new_unique_id();
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+            this->texture_displacement_facet(i).set_new_unique_id();
     }
 
+    bool is_texture_displacement_painted() const { return !this->texture_displacement_facets_all_empty(); }
     bool is_fdm_support_painted() const { return !this->supported_facets.empty(); }
     bool is_fuzzy_skin_facets_painted() const { return !this->fuzzy_skin_facets.empty(); }
     bool is_seam_painted() const { return !this->seam_facets.empty(); }
@@ -1271,6 +1354,7 @@ private:
         assert(this->id() != this->fuzzy_skin_facets.id());
         assert(this->id() != this->seam_facets.id());
         assert(this->id() != this->mmu_segmentation_facets.id());
+        assert(this->texture_displacement_facets_ids_valid());
         if (mesh.facets_count() > 1)
             calculate_convex_hull();
     }
@@ -1287,6 +1371,7 @@ private:
         assert(this->id() != this->fuzzy_skin_facets.id());
         assert(this->id() != this->seam_facets.id());
         assert(this->id() != this->mmu_segmentation_facets.id());
+        assert(this->texture_displacement_facets_ids_valid());
     }
     ModelVolume(ModelObject *object, TriangleMesh &&mesh, TriangleMesh &&convex_hull, ModelVolumeType type = ModelVolumeType::MODEL_PART) :
 		m_mesh(new TriangleMesh(std::move(mesh))), m_convex_hull(new TriangleMesh(std::move(convex_hull))), m_type(type), object(object) {
@@ -1301,6 +1386,7 @@ private:
         assert(this->id() != this->fuzzy_skin_facets.id());
         assert(this->id() != this->seam_facets.id());
         assert(this->id() != this->mmu_segmentation_facets.id());
+        assert(this->texture_displacement_facets_ids_valid());
 	}
 
     // Copying an existing volume, therefore this volume will get a copy of the ID assigned.
@@ -1314,6 +1400,13 @@ private:
         , fuzzy_skin_facets(other.fuzzy_skin_facets)
         , seam_facets(other.seam_facets)
         , mmu_segmentation_facets(other.mmu_segmentation_facets)
+        , texture_displacement_facets_0(other.texture_displacement_facets_0), texture_displacement_facets_1(other.texture_displacement_facets_1)
+        , texture_displacement_facets_2(other.texture_displacement_facets_2), texture_displacement_facets_3(other.texture_displacement_facets_3)
+        , texture_displacement_facets_4(other.texture_displacement_facets_4), texture_displacement_facets_5(other.texture_displacement_facets_5)
+        , texture_displacement_facets_6(other.texture_displacement_facets_6), texture_displacement_facets_7(other.texture_displacement_facets_7)
+        , texture_displacement_layers(other.texture_displacement_layers)
+        , texture_displacement_options(other.texture_displacement_options)
+        , texture_uv(other.texture_uv)
         , m_text_info(other.m_text_info), emboss_shape(other.emboss_shape)
         , m_part_guid(other.m_part_guid), m_assembly_src_guid(other.m_assembly_src_guid)
         , m_printable(other.m_printable)
@@ -1329,6 +1422,7 @@ private:
         assert(this->id() != this->fuzzy_skin_facets.id());
         assert(this->id() != this->seam_facets.id());
         assert(this->id() != this->mmu_segmentation_facets.id());
+        assert(this->texture_displacement_facets_ids_valid());
 		assert(this->id() == other.id());
         assert(this->config.id() == other.config.id());
         assert(this->supported_facets.id() == other.supported_facets.id());
@@ -1356,6 +1450,7 @@ private:
         assert(this->id() != this->fuzzy_skin_facets.id());
         assert(this->id() != this->seam_facets.id());
         assert(this->id() != this->mmu_segmentation_facets.id());
+        assert(this->texture_displacement_facets_ids_valid());
 		assert(this->id() != other.id());
         assert(this->config.id() == other.config.id());
         this->set_material_id(other.material_id());
@@ -1373,6 +1468,8 @@ private:
         assert(this->fuzzy_skin_facets.empty());
         assert(this->seam_facets.empty());
         assert(this->mmu_segmentation_facets.empty());
+        assert(this->texture_displacement_facets_all_empty());
+        assert(this->texture_displacement_layers.empty());
     }
 
     ModelVolume& operator=(ModelVolume &rhs) = delete;
@@ -1380,7 +1477,10 @@ private:
 	friend class cereal::access;
 	friend class UndoRedo::StackImpl;
 	// Used for deserialization, therefore no IDs are allocated.
-    ModelVolume() : ObjectBase(-1), config(-1), supported_facets(-1), fuzzy_skin_facets(-1), seam_facets(-1), mmu_segmentation_facets(-1), object(nullptr)
+    ModelVolume() : ObjectBase(-1), config(-1), supported_facets(-1), fuzzy_skin_facets(-1), seam_facets(-1), mmu_segmentation_facets(-1),
+        texture_displacement_facets_0(-1), texture_displacement_facets_1(-1), texture_displacement_facets_2(-1), texture_displacement_facets_3(-1),
+        texture_displacement_facets_4(-1), texture_displacement_facets_5(-1), texture_displacement_facets_6(-1), texture_displacement_facets_7(-1),
+        object(nullptr)
     {
 		assert(this->id().invalid());
         assert(this->config.id().invalid());
@@ -1388,6 +1488,7 @@ private:
         assert(this->fuzzy_skin_facets.id().invalid());
         assert(this->seam_facets.id().invalid());
         assert(this->mmu_segmentation_facets.id().invalid());
+        assert(this->texture_displacement_facets_ids_invalid());
 	}
 	template<class Archive> void load(Archive &ar) {
 		bool has_convex_hull;
@@ -1408,6 +1509,13 @@ private:
         t = mmu_segmentation_facets.timestamp();
         cereal::load_by_value(ar, mmu_segmentation_facets);
         mesh_changed |= t != mmu_segmentation_facets.timestamp();
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i) {
+            FacetsAnnotation &f  = texture_displacement_facet(i);
+            Timestamp         tf = f.timestamp();
+            cereal::load_by_value(ar, f);
+            mesh_changed |= tf != f.timestamp();
+        }
+        ar(texture_displacement_layers, texture_displacement_options);
         cereal::load_by_value(ar, config);
         cereal::load(ar, emboss_shape);
 		assert(m_mesh);
@@ -1428,6 +1536,9 @@ private:
         cereal::save_by_value(ar, fuzzy_skin_facets);
         cereal::save_by_value(ar, seam_facets);
         cereal::save_by_value(ar, mmu_segmentation_facets);
+        for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+            cereal::save_by_value(ar, texture_displacement_facet(i));
+        ar(texture_displacement_layers, texture_displacement_options);
         cereal::save_by_value(ar, config);
         cereal::save(ar, emboss_shape);
 		if (has_convex_hull)

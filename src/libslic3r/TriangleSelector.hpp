@@ -6,6 +6,7 @@
 
 #include <cfloat>
 #include <functional>
+#include <optional>
 #include <vector>
 #include "Point.hpp"
 #include "TriangleMesh.hpp"
@@ -256,7 +257,14 @@ public:
     // Get facets at a given state. Don't triangulate T-joints.
     indexed_triangle_set get_facets(EnforcerBlockerType state) const;
     // Get facets at a given state. Triangulate T-joints.
-    indexed_triangle_set get_facets_strict(EnforcerBlockerType state) const;
+    // Sub-triangles in `state`, with the *whole* mesh's referenced vertex array (only .indices is
+    // filtered by state, so two calls with different states share one indexing).
+    //
+    // `out_source`, when given, is filled parallel to the returned .indices with the index of the
+    // original mesh triangle each sub-triangle came from. That is what lets a caller carry partial
+    // paint - the pieces of a triangle a brush stroke only partly covered - across a refinement of
+    // the same surface, instead of having to round each source triangle to wholly painted or not.
+    indexed_triangle_set get_facets_strict(EnforcerBlockerType state, std::vector<int> *out_source = nullptr) const;
     // Get edges around the selected area by seed fill.
     std::vector<Vec2i> get_seed_fill_contour() const;
     indexed_triangle_set get_seed_fill_mesh(int& state) const;
@@ -265,6 +273,45 @@ public:
 
     // Set facet of the mesh to a given state. Only works for original triangles.
     void set_facet(int facet_idx, EnforcerBlockerType state);
+
+    // BambuOrca (OrcaSlicer Texture Displacement port): OrcaSlicer's TriangleSelector stores paint as
+    // TriangleSplittingData; Bambu Studio stores the same information as
+    // std::pair<std::vector<std::pair<int, int>>, std::vector<bool>> (first = {triangle index, first bit},
+    // second = bit stream). These thin wrappers convert both ways implicitly so the ported code can use
+    // Orca's names without changing Bambu's own paint storage or file format.
+    using SerializedData = std::pair<std::vector<std::pair<int, int>>, std::vector<bool>>;
+    struct TriangleBitStreamMapping
+    {
+        int triangle_idx        = -1;
+        int bitstream_start_idx = -1;
+        TriangleBitStreamMapping() = default;
+        explicit TriangleBitStreamMapping(int triangleIdx, int bitstreamStartIdx) : triangle_idx(triangleIdx), bitstream_start_idx(bitstreamStartIdx) {}
+        friend bool operator==(const TriangleBitStreamMapping &lhs, const TriangleBitStreamMapping &rhs) { return lhs.triangle_idx == rhs.triangle_idx && lhs.bitstream_start_idx == rhs.bitstream_start_idx; }
+        friend bool operator!=(const TriangleBitStreamMapping &lhs, const TriangleBitStreamMapping &rhs) { return !(lhs == rhs); }
+        template<class Archive> void serialize(Archive &ar) { ar(triangle_idx, bitstream_start_idx); }
+    };
+    struct TriangleSplittingData
+    {
+        std::vector<TriangleBitStreamMapping> triangles_to_split;
+        std::vector<bool>                     bitstream;
+        TriangleSplittingData() = default;
+        TriangleSplittingData(const SerializedData &data) : bitstream(data.second) {
+            triangles_to_split.reserve(data.first.size());
+            for (const std::pair<int, int> &p : data.first)
+                triangles_to_split.emplace_back(p.first, p.second);
+        }
+        operator SerializedData() const {
+            SerializedData out;
+            out.first.reserve(triangles_to_split.size());
+            for (const TriangleBitStreamMapping &m : triangles_to_split)
+                out.first.emplace_back(m.triangle_idx, m.bitstream_start_idx);
+            out.second = bitstream;
+            return out;
+        }
+        friend bool operator==(const TriangleSplittingData &lhs, const TriangleSplittingData &rhs) { return lhs.triangles_to_split == rhs.triangles_to_split && lhs.bitstream == rhs.bitstream; }
+        friend bool operator!=(const TriangleSplittingData &lhs, const TriangleSplittingData &rhs) { return !(lhs == rhs); }
+        template<class Archive> void serialize(Archive &ar) { ar(triangles_to_split, bitstream); }
+    };
 
     struct FacetSubdivisionMeasurement {
         EnforcerBlockerType dominant_state { EnforcerBlockerType::NONE };
@@ -352,6 +399,18 @@ public:
     std::pair<std::vector<std::pair<int, int>>, std::vector<bool>> serialize() const;
 
     // Load serialized data. Assumes that correct mesh is loaded.
+    // BambuOrca (OrcaSlicer Texture Displacement): paint saved for remapping after a mesh change.
+    using SavedPainting = Slic3r::SavedPainting;
+
+    // Remap painting data from source mesh to target mesh using spatial mapping (OrcaSlicer).
+    // target_transform transforms the target mesh into the source's coordinate space. With existing_painting
+    // the result combines it with the remapped source_painting.
+    static TriangleSplittingData remap_painting(const indexed_triangle_set &source_its,
+                                                const TriangleSplittingData &source_painting,
+                                                const indexed_triangle_set &target_its,
+                                                const Transform3d &target_transform,
+                                                const std::optional<std::reference_wrapper<const TriangleSplittingData>> &existing_painting);
+
     void deserialize(const std::pair<std::vector<std::pair<int, int>>, std::vector<bool>> &data,
                      bool                                                                  needs_reset = true,
                      EnforcerBlockerType                                                   max_ebt     = EnforcerBlockerType::ExtruderMax,
@@ -456,6 +515,7 @@ protected:
 
 
     // Lists of vertices and triangles, both original and new
+    friend class TriangleCursor;
     std::vector<Vertex> m_vertices;
     std::vector<Triangle> m_triangles;
     const TriangleMesh &m_mesh;

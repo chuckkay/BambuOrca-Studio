@@ -70,6 +70,9 @@ struct ReadBufStream: public IStream {
     bool is_ok() const override { return pos < rbuf_ref.sz; }
 };
 
+// True if decode_png() or decode_colored_png() would accept these bytes, judged from the header alone.
+bool is_decodable_8bit_png(const ReadBuf &pngbuf);
+
 template<class Img> bool decode_png(const ReadBuf &in_buf, Img &out_img)
 {
     struct ReadBufStream stream{in_buf};

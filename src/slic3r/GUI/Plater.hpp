@@ -771,6 +771,11 @@ public:
     GLCanvas3D* get_view3D_canvas3D();
     GLCanvas3D* get_preview_canvas3D();
     GLCanvas3D* get_assmeble_canvas3D();
+    // BambuOrca (OrcaSlicer Texture Displacement): docked UV-editor pane for the LSCM projection preview.
+    // Returns nullptr only before the main window is fully constructed.
+    class UVEditorCanvas* get_uv_editor_canvas();
+    // Shows or hides the UV-editor pane. Safe to call repeatedly.
+    void show_uv_editor(bool show);
     wxWindow* get_select_machine_dialog();
     bool show_print_queue_dialog(std::shared_ptr<QueuePrintContext> context, std::function<void()> on_opened = {});
 

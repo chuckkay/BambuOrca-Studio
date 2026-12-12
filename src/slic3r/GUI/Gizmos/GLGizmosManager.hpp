@@ -83,6 +83,7 @@ public:
         Seam,
         BrimEars,
         FuzzySkin,
+        TextureDisplacement, // BambuOrca: OrcaSlicer v2.5.3 Texture Displacement
         Measure,
         Simplify,
         SlaSupports,

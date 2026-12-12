@@ -90,6 +90,9 @@ std::pair<bool, std::string> GLShadersManager::init()
     valid &= append_shader("background", { glsl_version_prefix + "background.vs", glsl_version_prefix + "background.fs" });
 
     valid &= append_shader("flat_texture", { glsl_version_prefix + "flat_texture.vs", glsl_version_prefix + "flat_texture.fs" });
+    // BambuOrca (OrcaSlicer Texture Displacement): lit displaced-surface preview and the UV checker/heatmap overlay.
+    valid &= append_shader("texture_displacement_shaded", { glsl_version_prefix + "texture_displacement_shaded.vs", glsl_version_prefix + "texture_displacement_shaded.fs" });
+    valid &= append_shader("texture_displacement_uvcheck", { glsl_version_prefix + "texture_displacement_uvcheck.vs", glsl_version_prefix + "texture_displacement_uvcheck.fs" });
 
     valid &= append_shader("imgui", { glsl_version_prefix + "imgui.vs", glsl_version_prefix + "imgui.fs" });
 

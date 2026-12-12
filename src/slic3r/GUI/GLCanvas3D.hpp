@@ -617,6 +617,8 @@ private:
 #endif
     unsigned int m_last_w, m_last_h;
     bool m_in_render;
+    // BambuOrca (OrcaSlicer Texture Displacement): how many canvases are inside render() right now.
+    static int s_frames_in_progress;
     wxTimer m_timer;
     wxTimer m_timer_set_color;
     int m_color_input_value = -1;
@@ -1317,6 +1319,8 @@ public:
     void show_overhang(bool show) { m_slope.globalUse(show); }
 
     bool is_using_slope() const { return m_slope.is_used(); }
+    // BambuOrca: true while any GLCanvas3D is inside render(); the UV editor canvas waits for it.
+    static bool is_frame_in_progress() { return s_frames_in_progress > 0; }
     void use_slope(bool use) { m_slope.use(use); }
     void set_slope_normal_angle(float angle_in_deg) { m_slope.set_normal_angle(angle_in_deg); }
 

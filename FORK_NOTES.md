@@ -209,3 +209,28 @@ Windows resource scripts point their icon at `BambuOrca-Studio.ico` and `Origina
 - Plugins dialog: Sign in / Sign out, Browse Community Plugins, Sync subscribed plugins,
   Install / Update cloud plugin, Unsubscribe. Subscribe on the hub website, then Sync.
 - Upstream Bambu Studio base is v02.09.02.65 (merged, no deps changes).
+
+## Texture Displacement (OrcaSlicer v2.5.3, PRs #14662 #16076 #16147 #16148 #16149)
+
+- libslic3r: TextureBake/*, TextureDisplacement.{hpp,cpp}, TextureDisplacementTypes.hpp (layer/option types, split
+  out because TriangleSelector.hpp includes Model.hpp). ModelVolume carries 8 texture_displacement_facets_N masks,
+  layers and options. ModelVolume::save_painting()/restore_painting() and TriangleSelector::remap_painting() come
+  from Orca (Bambu's select_patch() has no "select partially" flag; triangle splitting covers it).
+  png::is_decodable_8bit_png(), FacetsAnnotation::set_data(). MeshBoolean: CGAL LSCM unwrap + isotropic remesh.
+- .3mf: paint_texture_0..7 triangle attributes, Metadata/texture_displacement/<id>.json + <id>_<slot>.png, and the
+  "texture_displacement" volume metadata key (Orca PR #16148 layout, so projects open in OrcaSlicer too).
+- GUI: Gizmos/GLGizmoTextureDisplacement (toolbar after Fuzzy Skin, shortcut Ctrl+J; Orca uses D, which Bambu
+  already uses), UVEditorCanvas (dockable "UV Editor" AUI pane, Plater::show_uv_editor()), TextureLibrary,
+  TextureProjectorFrame, AnimatedTexture (tooltip media), Jobs/TextureDisplacement{Bake,Debug,Prepare,Preview}Job.
+  Gizmos/GLGizmoUtils is a Bambu-styled rewrite (Bambu tooltip icon, Bambu green confirm buttons, text links for
+  the Orca wiki/video guides). Shaders texture_displacement_shaded / _uvcheck (110 + 140) are registered in
+  GLShadersManager. GLCanvas3D::is_frame_in_progress() and GLGizmoPainterBase::is_painting() were added.
+- Adapted to Bambu: shared_ptr shaders with bind_shader()/unbind_shader(), GLModel::render_geometry(), Bambu
+  GLGizmoPainterBase ctor and const render_painter_gizmo(), std::array<float,4> colours, core-profile check from
+  the GL context. Painted mixes fall back to their dominant physical filament (Bambu's mixed-filament sidebar has
+  no programmatic "ensure blend" call yet).
+- Icons: no Bambu icon was overwritten. The toolbar icon is toolbar_texture_displacement{,_dark}.svg (40x40, Bambu
+  green #00AE42, like toolbar_fuzzyskin). Panel icons texture_displacement_*.svg and menu_mirror_x.svg are Orca's,
+  recoloured to Bambu green with editor metadata stripped; sphere/cube/cylinder reuse Bambu's
+  toolbar_modifier_*.svg. Tooltip media live in resources/images/texture_displacement/, the 44 built-in heightmaps
+  in resources/textures/displacement/ (installed with the whole resources dir).

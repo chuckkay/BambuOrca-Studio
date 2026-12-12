@@ -3271,11 +3271,56 @@ void ModelVolume::set_material_id(t_model_material_id material_id)
         this->object->get_model()->add_material(material_id);
 }
 
+// BambuOrca (OrcaSlicer Texture Displacement)
+std::optional<SavedPainting> ModelVolume::save_painting() const
+{
+    const bool painted = !supported_facets.empty() || !seam_facets.empty() || !mmu_segmentation_facets.empty() || !fuzzy_skin_facets.empty();
+    if (painted && is_model_part() && !mesh().empty()) {
+        SavedPainting sp;
+        sp.mesh      = mesh();
+        sp.supported = supported_facets.get_data();
+        sp.seam      = seam_facets.get_data();
+        sp.mmu       = mmu_segmentation_facets.get_data();
+        sp.fuzzy     = fuzzy_skin_facets.get_data();
+        return sp;
+    }
+    return {};
+}
+
+void ModelVolume::restore_painting(const std::optional<SavedPainting> &saved, const bool keep_existing_paint)
+{
+    if (!keep_existing_paint)
+        reset_extra_facets();
+    if (!saved)
+        return;
+
+    auto remap_one = [&](const SavedPainting::PaintData &src_data, FacetsAnnotation &target_facets) {
+        if (src_data.second.empty())
+            return;
+        const TriangleSelector::TriangleSplittingData src(src_data);
+        const TriangleSelector::TriangleSplittingData existing(target_facets.get_data());
+        TriangleSelector::TriangleSplittingData result =
+            TriangleSelector::remap_painting(saved->mesh.its, src, mesh().its, Geometry::translation_transform(mesh().get_init_shift()),
+                                             keep_existing_paint ?
+                                                 std::optional<std::reference_wrapper<const TriangleSelector::TriangleSplittingData>>{std::cref(existing)} :
+                                                 std::optional<std::reference_wrapper<const TriangleSelector::TriangleSplittingData>>{});
+        if (!result.bitstream.empty())
+            target_facets.set_data(result);
+    };
+    remap_one(saved->supported, supported_facets);
+    remap_one(saved->seam, seam_facets);
+    remap_one(saved->mmu, mmu_segmentation_facets);
+    remap_one(saved->fuzzy, fuzzy_skin_facets);
+}
+
 void ModelVolume::reset_extra_facets() {
     this->supported_facets.reset();
     this->fuzzy_skin_facets.reset();
     this->seam_facets.reset();
     this->mmu_segmentation_facets.reset();
+    // BambuOrca: texture-displacement paint has no remap-across-topology-change support yet.
+    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+        this->texture_displacement_facet(i).reset();
 }
 
 // ---- BBS: best-effort paint re-projection across mesh-rebuilding ops ----------
@@ -3874,6 +3919,8 @@ void ModelVolume::assign_new_unique_ids_recursive()
     fuzzy_skin_facets.set_new_unique_id();
     seam_facets.set_new_unique_id();
     mmu_segmentation_facets.set_new_unique_id();
+    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+        texture_displacement_facet(i).set_new_unique_id();
 }
 
 void ModelVolume::rotate(double angle, Axis axis)

@@ -1,3 +1,5 @@
+// BambuOrca (OrcaSlicer Texture Displacement): first, because it pulls in GL/glew.h, which must precede GL/gl.h.
+#include "UVEditorCanvas.hpp"
 #include "Plater.hpp"
 #include "libslic3r/PerfTrace.hpp"
 #include "DeviceCore/DevNozzleRack.h"
@@ -10464,6 +10466,9 @@ public:
     Plater *q;
     Sidebar *  sidebar;
     AuiMgr                 m_aui_mgr;
+    // BambuOrca (OrcaSlicer Texture Displacement): dockable UV editor pane, see Plater::show_uv_editor().
+    UVEditorPanel*         uv_editor_panel { nullptr };
+    UVEditorCanvas*        uv_editor_canvas { nullptr };
     wxString               m_default_window_layout;
     struct SidebarLayout
     {
@@ -11401,6 +11406,23 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
                                        .MinSize(wxSize(sidebar->min_width(), 90 * wxGetApp().em_unit()))
                                        .BestSize(wxSize(42 * wxGetApp().em_unit(), 90 * wxGetApp().em_unit())));
 
+        // BambuOrca (OrcaSlicer Texture Displacement): UV editor pane for the LSCM unwrap preview. Hidden by
+        // default; only the Texture Displacement gizmo shows it (Plater::show_uv_editor()).
+        uv_editor_panel  = new UVEditorPanel(q);
+        uv_editor_canvas = uv_editor_panel->canvas();
+        m_aui_mgr.AddPane(uv_editor_panel, wxAuiPaneInfo()
+                                               .Name("uv_editor")
+                                               .Caption(_L("UV Editor"))
+                                               .Right()
+                                               .Hide()
+                                               .BestSize(wxSize(40 * wxGetApp().em_unit(), 40 * wxGetApp().em_unit())));
+        // Closing the pane with its own X has to reach the gizmo, or its next update would show the pane again.
+        q->Bind(wxEVT_AUI_PANE_CLOSE, [this](wxAuiManagerEvent &evt) {
+            evt.Skip();
+            if (evt.GetPane() != nullptr && evt.GetPane()->window == uv_editor_panel && uv_editor_canvas != nullptr)
+                uv_editor_canvas->run_command(UVEditorCanvas::Command::PaneClosed);
+        });
+
         auto *panel_sizer = new wxBoxSizer(wxHORIZONTAL);
         panel_sizer->Add(view3D, 1, wxEXPAND | wxALL, 0);
         panel_sizer->Add(preview, 1, wxEXPAND | wxALL, 0);
@@ -11434,6 +11456,9 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
             if (is_new_window_layout) {
                 m_aui_mgr.LoadPerspective(layout, false);
                 apply_sidebar_min_size();
+                // The UV editor is a transient, gizmo-driven pane; never restore it visible from a saved layout.
+                if (wxAuiPaneInfo &uv_pane = m_aui_mgr.GetPane("uv_editor"); uv_pane.IsOk())
+                    uv_pane.Hide();
                 sidebar_layout.is_collapsed = !sidebar.IsShown();
             }
         }
@@ -30753,6 +30778,29 @@ GLCanvas3D* Plater::get_assmeble_canvas3D()
     if (p->assemble_view)
         return p->assemble_view->get_canvas3d();
     return nullptr;
+}
+
+UVEditorCanvas* Plater::get_uv_editor_canvas()
+{
+    return p->uv_editor_canvas;
+}
+
+void Plater::show_uv_editor(bool show)
+{
+    if (p->uv_editor_panel == nullptr)
+        return;
+    const wxAuiPaneInfo &pane = p->m_aui_mgr.GetPane(p->uv_editor_panel);
+    if (!pane.IsOk() || pane.IsShown() == show)
+        return;
+    // Deferred: the gizmo calls this from inside the 3D canvas's GL frame, and re-laying out the AUI
+    // window mid-frame would make the UV canvas grab the shared GL context.
+    CallAfter([this, show]() {
+        wxAuiPaneInfo &deferred_pane = p->m_aui_mgr.GetPane(p->uv_editor_panel);
+        if (!deferred_pane.IsOk() || deferred_pane.IsShown() == show)
+            return;
+        deferred_pane.Show(show);
+        p->m_aui_mgr.Update();
+    });
 }
 
 GLCanvas3D* Plater::get_current_canvas3D(bool exclude_preview)

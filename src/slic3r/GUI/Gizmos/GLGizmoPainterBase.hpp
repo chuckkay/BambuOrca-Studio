@@ -24,7 +24,8 @@ enum class PainterGizmoType {
     FDM_SUPPORTS,
     FUZZY_SKIN,
     SEAM,
-    MMU_SEGMENTATION
+    MMU_SEGMENTATION,
+    TEXTURE_DISPLACEMENT // BambuOrca: OrcaSlicer Texture Displacement
 };
 
 class GLPaintContour
@@ -243,6 +244,8 @@ public:
 protected:
     virtual void set_painter_gizmo_data(const Selection &selection);
     virtual void render_triangles(const Selection& selection) const;
+    // BambuOrca (OrcaSlicer Texture Displacement): true while a mouse button is down painting.
+    bool is_painting() const { return m_button_down != Button::None; }
     Transform3d  get_volume_world_matrix(const Selection &selection, const ModelObject *mo, const ModelVolume *mv, int volume_id) const;
     void         init_selected_glvolume(GLVolume &v, const TriangleMesh &mesh, const Geometry::Transformation &world_transformation) const;
     void render_cursor() const;

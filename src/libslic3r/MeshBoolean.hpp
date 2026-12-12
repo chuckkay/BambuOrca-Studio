@@ -3,6 +3,8 @@
 
 #include <memory>
 #include <exception>
+#include <optional>
+#include <vector>
 
 #include <libslic3r/TriangleMesh.hpp>
 #include <Eigen/Geometry>
@@ -98,6 +100,16 @@ TriangleMesh merge(std::vector<TriangleMesh> meshes);
 
 bool does_bound_a_volume(const CGALMesh &mesh);
 bool empty(const CGALMesh &mesh);
+// BambuOrca (OrcaSlicer Texture Displacement): LSCM UV unwrap of an open single-disk mesh patch.
+// Returns one UV per input vertex, or nullopt if the mesh isn't a single topological disk.
+std::optional<std::vector<Vec2f>> parameterize_lscm(const indexed_triangle_set &mesh);
+
+// BambuOrca (OrcaSlicer Texture Displacement): CGAL isotropic remeshing to a uniform target edge
+// length; edges sharper than sharp_angle_deg and open borders are held fixed. Returns the input
+// unchanged on failure.
+indexed_triangle_set remesh_isotropic(const indexed_triangle_set &mesh, double target_edge_length,
+                                      unsigned n_iterations = 3, double sharp_angle_deg = 40.0,
+                                      unsigned n_relaxation_steps = 1);
 }
 
 namespace mcut {
