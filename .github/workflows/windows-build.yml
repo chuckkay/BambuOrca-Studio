@@ -128,7 +128,11 @@ jobs:
       - name: Build NSIS installer
         shell: pwsh
         run: |
-          $out = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
+          $name = "BambuOrca-Studio_Windows_x64_V${{ steps.version.outputs.ver }}_Setup.exe"
+          # NSIS resolves a relative OutFile against the .nsi file's folder, so a bare
+          # filename landed in scripts\nsis\ and Test-Path in the repo root failed (run #7).
+          # Pass an absolute path in the repo root instead.
+          $out = Join-Path "${{ github.workspace }}" $name
           # Locate makensis.exe explicitly instead of relying on PATH.
           $makensis = $null
           $cmd = Get-Command makensis -ErrorAction SilentlyContinue
@@ -146,7 +150,7 @@ jobs:
           & $makensis /V3 "/DINSTALL_PAYLOAD=${{ github.workspace }}\install-dir" "/DOUTFILE=$out" scripts\nsis\BambuOrca-Studio.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path $out)) { Write-Error "makensis finished but $out was not created."; exit 1 }
-          "setup=$out" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "setup=$name" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
