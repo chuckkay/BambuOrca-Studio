@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <random>
 #include <thread>
@@ -65,8 +68,211 @@ static std::unique_ptr<noise::module::Module> get_noise_module(const PrintRegion
     return std::make_unique<UniformNoise>();
 }
 
-void fuzzy_polyline(Points &poly, bool closed, coordf_t slice_z, const PrintRegionConfig &config)
+
+// ---------------------------------------------------------------------------
+// BambuOrca: Ripple fuzzy skin noise, ported from OrcaSlicer v2.5.3
+// (src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp). Deterministic sine-wave
+// displacement driven by the cumulative arc length along the path, so the wave
+// period is uniform regardless of the outline's shape. The anchor (where the wave
+// peaks at zero phase shift) is the leftmost Y=0 crossing of the outline, which
+// keeps the pattern aligned across layers. Phase shift per layer group:
+//   period_index = layer_id / layers_between_ripple_offset
+//   phase_shift  = period_index * (ripple_offset / 100) * 2*pi
+// ---------------------------------------------------------------------------
+static double ripple_phase_shift_rad(const PrintRegionConfig &config, size_t layer_idx)
 {
+    const double ripple_offset = config.fuzzy_skin_ripple_offset.value;
+    const int    layers_between = config.fuzzy_skin_layers_between_ripple_offset.value;
+    if (ripple_offset == 0.0 || layers_between <= 0)
+        return 0.0;
+    const size_t period_index = layer_idx / size_t(std::max(layers_between, 1));
+    const double raw_shift    = double(period_index) * (ripple_offset / 100.0) * (2.0 * M_PI);
+    return std::fmod(raw_shift, 2.0 * M_PI);
+}
+
+// Arc length (mm) of the visual anchor along the polyline. When !closed the last
+// point is not joined back to the first (open painted segment).
+static double ripple_anchor_arc_mm(const Points &poly, bool closed)
+{
+    const size_t np    = poly.size();
+    const size_t nsegs = closed ? np : (np > 0 ? np - 1 : 0);
+
+    Vec2d anchor_world(std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+    bool  found_crossing = false;
+    for (size_t i = 0; i < nsegs; ++i) {
+        const double ya = unscale<double>(poly[i].y());
+        const double yb = unscale<double>(poly[(i + 1) % np].y());
+        if ((ya <= 0.0 && yb >= 0.0) || (ya >= 0.0 && yb <= 0.0)) {
+            const double t       = (std::abs(yb - ya) < 1e-9) ? 0.0 : ya / (ya - yb);
+            const double x_cross = unscale<double>(poly[i].x()) +
+                                   std::max(0.0, std::min(1.0, t)) * (unscale<double>(poly[(i + 1) % np].x()) - unscale<double>(poly[i].x()));
+            if (!found_crossing || x_cross < anchor_world.x()) {
+                anchor_world   = Vec2d(x_cross, 0.0);
+                found_crossing = true;
+            }
+        }
+    }
+    if (!found_crossing) {
+        double best_abs_y = std::numeric_limits<double>::max();
+        for (const Point &p : poly) {
+            const double ay = std::abs(unscale<double>(p.y()));
+            if (ay < best_abs_y) {
+                best_abs_y   = ay;
+                anchor_world = Vec2d(unscale<double>(p.x()), unscale<double>(p.y()));
+            }
+        }
+    }
+
+    double anchor_arc_mm = 0.0;
+    double best_dist_sq  = std::numeric_limits<double>::max();
+    double accum_mm      = 0.0;
+    for (size_t i = 0; i < nsegs; ++i) {
+        const Vec2d  pa_mm(unscale<double>(poly[i].x()), unscale<double>(poly[i].y()));
+        const Vec2d  pb_mm(unscale<double>(poly[(i + 1) % np].x()), unscale<double>(poly[(i + 1) % np].y()));
+        const Vec2d  seg     = pb_mm - pa_mm;
+        const double seg_len = seg.norm();
+        if (seg_len > 1e-9) {
+            const double t       = std::max(0.0, std::min(1.0, (anchor_world - pa_mm).dot(seg) / (seg_len * seg_len)));
+            const double dist_sq = (pa_mm + seg * t - anchor_world).squaredNorm();
+            if (dist_sq < best_dist_sq) {
+                best_dist_sq  = dist_sq;
+                anchor_arc_mm = accum_mm + t * seg_len;
+            }
+        }
+        accum_mm += seg_len;
+    }
+    return anchor_arc_mm;
+}
+
+static void fuzzy_polyline_ripple(Points &poly, bool closed, const PrintRegionConfig &config, size_t layer_idx)
+{
+    const double amplitude    = config.fuzzy_skin_thickness.value;
+    const double N            = double(config.fuzzy_skin_ripples_per_layer.value);
+    const double fill_step_mm = config.fuzzy_skin_point_distance.value;
+
+    if (N <= 0.0 || fill_step_mm < 1e-6 || poly.size() < 3)
+        return;
+
+    const size_t np    = poly.size();
+    const size_t nsegs = closed ? np : np - 1;
+    double perimeter_mm = 0.0;
+    for (size_t i = 0; i < nsegs; ++i)
+        perimeter_mm += unscale<double>((poly[(i + 1) % np] - poly[i]).cast<double>().norm());
+    if (perimeter_mm < 1e-6)
+        return;
+
+    const double anchor_arc_mm   = ripple_anchor_arc_mm(poly, closed);
+    const double phase_at_anchor = M_PI * 2.0 + ripple_phase_shift_rad(config, layer_idx);
+    auto arc_phase = [&](double arc_mm) -> double { return N * (2.0 * M_PI) * (arc_mm - anchor_arc_mm) / perimeter_mm + phase_at_anchor; };
+
+    Points out;
+    out.reserve(size_t(perimeter_mm / fill_step_mm) + np * 2);
+    if (!closed)
+        out.emplace_back(poly.front());
+
+    double accum_mm = 0.0;
+    for (size_t i = 0; i < nsegs; ++i) {
+        const Point &p0      = poly[i];
+        const Point &p1      = poly[(i + 1) % np];
+        const Vec2d  seg     = (p1 - p0).cast<double>();
+        const double seg_len = seg.norm();
+        if (seg_len < EPSILON)
+            continue;
+        const double seg_len_mm = unscale<double>(seg_len);
+        const Vec2d  seg_perp   = perp(Vec2d(seg / seg_len));
+        const double seg_end_mm = accum_mm + seg_len_mm;
+        const double first_s    = std::ceil(accum_mm / fill_step_mm) * fill_step_mm;
+        for (double s = first_s; s < seg_end_mm; s += fill_step_mm) {
+            const double t    = (s - accum_mm) / seg_len_mm;
+            const double disp = std::sin(arc_phase(s)) * amplitude;
+            const Point  pt   = p0 + (seg * t).cast<coord_t>();
+            out.emplace_back(pt + (seg_perp * scale_(disp)).cast<coord_t>());
+        }
+        accum_mm = seg_end_mm;
+    }
+    if (!closed)
+        out.emplace_back(poly.back());
+
+    while (out.size() < 3)
+        out.emplace_back(poly[poly.size() - 2]);
+    if (out.size() >= 3)
+        poly = std::move(out);
+}
+
+static void fuzzy_extrusion_line_ripple(Arachne::ExtrusionLine &ext_line, const PrintRegionConfig &config, size_t layer_idx)
+{
+    Arachne::ExtrusionJunctions &ext_lines = ext_line.junctions;
+    const double amplitude    = config.fuzzy_skin_thickness.value;
+    const double N            = double(config.fuzzy_skin_ripples_per_layer.value);
+    const double fill_step_mm = config.fuzzy_skin_point_distance.value;
+    if (N <= 0.0 || fill_step_mm < 1e-6 || ext_lines.size() < 3)
+        return;
+
+    Points poly;
+    poly.reserve(ext_lines.size());
+    for (const Arachne::ExtrusionJunction &j : ext_lines)
+        poly.push_back(j.p);
+
+    // A closed Arachne loop repeats its first junction at the end, so walking consecutive
+    // junctions already covers the whole loop.
+    const size_t np           = poly.size();
+    double       perimeter_mm = 0.0;
+    for (size_t i = 0; i + 1 < np; ++i)
+        perimeter_mm += unscale<double>((poly[i + 1] - poly[i]).cast<double>().norm());
+    if (perimeter_mm < 1e-6)
+        return;
+
+    const double anchor_arc_mm   = ripple_anchor_arc_mm(poly, false);
+    const double phase_at_anchor = M_PI * 2.0 + ripple_phase_shift_rad(config, layer_idx);
+    auto arc_phase = [&](double arc_mm) -> double { return N * (2.0 * M_PI) * (arc_mm - anchor_arc_mm) / perimeter_mm + phase_at_anchor; };
+
+    Arachne::ExtrusionJunctions out;
+    out.reserve(size_t(perimeter_mm / fill_step_mm) + np * 2);
+    const bool closed = ext_line.is_closed;
+    if (!closed)
+        out.emplace_back(ext_lines.front());
+
+    double accum_mm = 0.0;
+    for (size_t i = 0; i + 1 < np; ++i) {
+        const Arachne::ExtrusionJunction &j0 = ext_lines[i];
+        const Arachne::ExtrusionJunction &j1 = ext_lines[i + 1];
+        const Vec2d  seg     = (j1.p - j0.p).cast<double>();
+        const double seg_len = seg.norm();
+        if (seg_len < EPSILON)
+            continue;
+        const double seg_len_mm = unscale<double>(seg_len);
+        const Vec2d  seg_perp   = perp(Vec2d(seg / seg_len));
+        const double seg_end_mm = accum_mm + seg_len_mm;
+        const double first_s    = std::ceil(accum_mm / fill_step_mm) * fill_step_mm;
+        for (double s = first_s; s < seg_end_mm; s += fill_step_mm) {
+            const double t    = (s - accum_mm) / seg_len_mm;
+            const double disp = std::sin(arc_phase(s)) * amplitude;
+            const Point  pt   = j0.p + (seg * t).cast<coord_t>();
+            out.emplace_back(pt + (seg_perp * scale_(disp)).cast<coord_t>(), j1.w, j1.perimeter_index);
+        }
+        accum_mm = seg_end_mm;
+    }
+
+    if (!closed)
+        out.emplace_back(ext_lines.back());
+
+    while (out.size() < 3) {
+        size_t point_idx = ext_lines.size() - 2;
+        out.emplace_back(ext_lines[point_idx].p, ext_lines[point_idx].w, ext_lines[point_idx].perimeter_index);
+        if (point_idx == 0)
+            break;
+        --point_idx;
+    }
+    if (out.size() >= 3)
+        ext_lines = std::move(out);
+}
+
+void fuzzy_polyline(Points &poly, bool closed, coordf_t slice_z, const PrintRegionConfig &config, size_t layer_idx)
+{
+    if (config.fuzzy_skin_noise_type.value == NoiseType::Ripple) {
+        fuzzy_polyline_ripple(poly, closed, config, layer_idx);
+        return;
+    }
     const double thickness     = scaled<double>(config.fuzzy_skin_thickness.value);
     const double point_distance = scaled<double>(config.fuzzy_skin_point_distance.value);
     const double min_dist_between_points = point_distance * 3. / 4.;
@@ -102,13 +308,17 @@ void fuzzy_polyline(Points &poly, bool closed, coordf_t slice_z, const PrintRegi
         poly = std::move(out);
 }
 
-void fuzzy_polygon(Polygon &polygon, coordf_t slice_z, const PrintRegionConfig &config)
+void fuzzy_polygon(Polygon &polygon, coordf_t slice_z, const PrintRegionConfig &config, size_t layer_idx)
 {
-    fuzzy_polyline(polygon.points, true, slice_z, config);
+    fuzzy_polyline(polygon.points, true, slice_z, config, layer_idx);
 }
 
-void fuzzy_extrusion_line(Arachne::ExtrusionLine &ext_lines, coordf_t slice_z, const PrintRegionConfig &config)
+void fuzzy_extrusion_line(Arachne::ExtrusionLine &ext_lines, coordf_t slice_z, const PrintRegionConfig &config, size_t layer_idx)
 {
+    if (config.fuzzy_skin_noise_type.value == NoiseType::Ripple) {
+        fuzzy_extrusion_line_ripple(ext_lines, config, layer_idx);
+        return;
+    }
     const double thickness       = scaled<double>(config.fuzzy_skin_thickness.value);
     const double point_distance = scaled<double>(config.fuzzy_skin_point_distance.value);
     const double min_dist_between_points = point_distance * 3. / 4.;
@@ -194,7 +404,7 @@ Polygon apply_fuzzy_skin(const Polygon &polygon, const PrintRegionConfig &base_c
     auto apply_fuzzy_skin_on_polygon = [&](const Polygon &polygon, const PrintRegionConfig &config) -> Polygon {
         if (should_fuzzify(config, layer_idx, perimeter_idx, is_contour)) {
             Polygon fuzzified_polygon = polygon;
-            fuzzy_polygon(fuzzified_polygon, slice_z, config);
+            fuzzy_polygon(fuzzified_polygon, slice_z, config, layer_idx);
             return fuzzified_polygon;
         }
         return polygon;
@@ -211,7 +421,7 @@ Polygon apply_fuzzy_skin(const Polygon &polygon, const PrintRegionConfig &base_c
     for (PolylineRegionSegment &segment : segments) {
         const PrintRegionConfig &config = segment.config;
         if (should_fuzzify(config, layer_idx, perimeter_idx, is_contour))
-            fuzzy_polyline(segment.polyline.points, false, slice_z, config);
+            fuzzy_polyline(segment.polyline.points, false, slice_z, config, layer_idx);
 
         assert(!segment.polyline.empty());
         if (segment.polyline.empty()) {
@@ -241,7 +451,7 @@ Arachne::ExtrusionLine apply_fuzzy_skin(const Arachne::ExtrusionLine &extrusion,
     if (perimeter_regions.empty()) {
         if (should_fuzzify(base_config, layer_idx, perimeter_idx, is_contour)) {
             ExtrusionLine fuzzified_extrusion = extrusion;
-            fuzzy_extrusion_line(fuzzified_extrusion, slice_z, base_config);
+            fuzzy_extrusion_line(fuzzified_extrusion, slice_z, base_config, layer_idx);
             return fuzzified_extrusion;
         }
         return extrusion;
@@ -253,7 +463,7 @@ Arachne::ExtrusionLine apply_fuzzy_skin(const Arachne::ExtrusionLine &extrusion,
     for (ExtrusionRegionSegment &segment : segments) {
         const PrintRegionConfig &config = segment.config;
         if (should_fuzzify(config, layer_idx, perimeter_idx, is_contour))
-            fuzzy_extrusion_line(segment.extrusion, slice_z, config);
+            fuzzy_extrusion_line(segment.extrusion, slice_z, config, layer_idx);
 
         assert(!segment.extrusion.empty());
         if (segment.extrusion.empty()) {

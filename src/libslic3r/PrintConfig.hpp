@@ -70,6 +70,7 @@ enum class NoiseType {
     Billow,
     RidgedMulti,
     Voronoi,
+    Ripple, // BambuOrca: OrcaSlicer v2.5.3 Ripple fuzzy skin
 };
 
 enum class FuzzySkinMode {
@@ -1250,6 +1251,9 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionInt, fuzzy_skin_octaves))
     ((ConfigOptionFloat, fuzzy_skin_persistence))
     ((ConfigOptionEnum<FuzzySkinMode>, fuzzy_skin_mode))
+    ((ConfigOptionInt, fuzzy_skin_ripples_per_layer))
+    ((ConfigOptionPercent, fuzzy_skin_ripple_offset))
+    ((ConfigOptionInt, fuzzy_skin_layers_between_ripple_offset))
     ((ConfigOptionFloatsNullable, gap_infill_speed))
     ((ConfigOptionInt, sparse_infill_filament))
     ((ConfigOptionFloat, sparse_infill_line_width))

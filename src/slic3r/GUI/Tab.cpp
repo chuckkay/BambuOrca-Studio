@@ -3492,6 +3492,9 @@ void TabPrint::build()
         optgroup->append_single_option_line("fuzzy_skin_scale");
         optgroup->append_single_option_line("fuzzy_skin_octaves");
         optgroup->append_single_option_line("fuzzy_skin_persistence");
+        optgroup->append_single_option_line("fuzzy_skin_ripples_per_layer");
+        optgroup->append_single_option_line("fuzzy_skin_ripple_offset");
+        optgroup->append_single_option_line("fuzzy_skin_layers_between_ripple_offset");
         optgroup->append_single_option_line("fuzzy_skin_first_layer");
 
         optgroup = page->new_optgroup(L("Advanced"), L"advanced");

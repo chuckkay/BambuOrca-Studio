@@ -1810,6 +1810,9 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "fuzzy_skin_octaves"
             || opt_key == "fuzzy_skin_persistence"
             || opt_key == "fuzzy_skin_mode"
+            || opt_key == "fuzzy_skin_ripples_per_layer"
+            || opt_key == "fuzzy_skin_ripple_offset"
+            || opt_key == "fuzzy_skin_layers_between_ripple_offset"
             || opt_key == "detect_overhang_wall"
             //BBS
             || opt_key == "enable_overhang_speed"

@@ -393,6 +393,7 @@ ParamTipStore::ParamTipStore()
         {"billow", _L("Similar to Perlin but clumpier, with clustered bumps and flat areas, like clouds.")},
         {"ridgedmulti", _L("Sharp jagged ridges with peaks and fine grooves, giving a marble-like texture.")},
         {"voronoi", _L("Divides the surface into cells and offsets each as a whole, forming a patchwork stepped texture.")},
+        {"ripple", _L("Smooth sine-wave ripples spaced evenly along the wall, optionally shifted between layers.")},
     };
 }
 

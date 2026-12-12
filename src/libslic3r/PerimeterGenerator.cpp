@@ -1923,7 +1923,10 @@ bool PerimeterRegion::has_compatible_perimeter_regions(const PrintRegionConfig &
            && config.fuzzy_skin_scale == other_config.fuzzy_skin_scale
            && config.fuzzy_skin_octaves == other_config.fuzzy_skin_octaves
            && config.fuzzy_skin_persistence == other_config.fuzzy_skin_persistence
-           && config.fuzzy_skin_mode == other_config.fuzzy_skin_mode;
+           && config.fuzzy_skin_mode == other_config.fuzzy_skin_mode
+           && config.fuzzy_skin_ripples_per_layer == other_config.fuzzy_skin_ripples_per_layer
+           && config.fuzzy_skin_ripple_offset == other_config.fuzzy_skin_ripple_offset
+           && config.fuzzy_skin_layers_between_ripple_offset == other_config.fuzzy_skin_layers_between_ripple_offset;
 }
 
 void PerimeterRegion::merge_compatible_perimeter_regions(PerimeterRegions &perimeter_regions)
