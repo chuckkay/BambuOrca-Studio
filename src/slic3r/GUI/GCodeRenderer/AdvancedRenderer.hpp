@@ -75,6 +75,7 @@ namespace Slic3r {
                 bool can_export_toolpaths() const;
                 void export_toolpaths_to_obj(const char* filename) const;
                 void set_layers_z_range(const std::array<unsigned int, 2>& layers_z_range);
+                std::array<unsigned int, 2> get_visible_layers_range() const override;
                 void render(int canvas_width, int canvas_height, int right_margin);
                 void reset() override;
                 bool is_move_type_visible(EMoveType type) const override;

@@ -639,6 +639,16 @@ namespace Slic3r
                 m_p_layer_manager->set_current_layer_end(layers_z_range[1]);
             }
 
+            std::array<unsigned int, 2> AdvancedRenderer::get_visible_layers_range() const
+            {
+                // BAMBUORCA: the vertical slider range lives in the LayerManager here; BaseRenderer's
+                // m_layers_z_range is never updated by this renderer and stays {0, 0}.
+                if (!m_p_layer_manager || m_p_layer_manager->empty())
+                    return { 0, 0 };
+                return { static_cast<unsigned int>(m_p_layer_manager->get_current_layer_start()),
+                         static_cast<unsigned int>(m_p_layer_manager->get_current_layer_end()) };
+            }
+
             void AdvancedRenderer::render(int canvas_width, int canvas_height, int right_margin)
             {
                 if (m_b_loading) {

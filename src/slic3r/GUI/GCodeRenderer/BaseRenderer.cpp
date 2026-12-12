@@ -1652,8 +1652,11 @@ namespace Slic3r
                 const std::vector<double> zs = get_layers_zs();
                 if (!zs.empty()) {
                     const double eps = 0.015;
-                    const size_t lo_id = std::min<size_t>(m_layers_z_range[0], zs.size() - 1);
-                    const size_t hi_id = std::min<size_t>(std::max(m_layers_z_range[0], m_layers_z_range[1]), zs.size() - 1);
+                    // Ask the active renderer: AdvancedRenderer (the default) keeps the slider range in its
+                    // LayerManager, so reading m_layers_z_range directly pinned the overlay to layer 1.
+                    const std::array<unsigned int, 2> range = get_visible_layers_range();
+                    const size_t lo_id = std::min<size_t>(std::min(range[0], range[1]), zs.size() - 1);
+                    const size_t hi_id = std::min<size_t>(std::max(range[0], range[1]), zs.size() - 1);
                     const double z_lo = zs[lo_id] - eps;
                     const double z_hi = zs[hi_id] + eps;
                     first_slab = size_t(std::lower_bound(oc.slab_z.begin(), oc.slab_z.end(), z_lo) - oc.slab_z.begin());

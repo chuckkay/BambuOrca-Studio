@@ -610,6 +610,11 @@ bool GLGizmoTextureDisplacement::on_init()
     return true;
 }
 
+void GLGizmoTextureDisplacement::data_changed(bool is_serializing)
+{
+    set_painter_gizmo_data(m_parent.get_selection());
+}
+
 std::string GLGizmoTextureDisplacement::on_get_name() const
 {
     return _u8L("Texture displacement");
@@ -755,6 +760,10 @@ wxString GLGizmoTextureDisplacement::handle_snapshot_action_name(bool shift_down
 void GLGizmoTextureDisplacement::render_painter_gizmo_impl()
 {
     const Selection &selection = m_parent.get_selection();
+    // BambuOrca: nothing to draw until set_painter_gizmo_data() has built one selector per model part.
+    if (m_c == nullptr || m_c->selection_info() == nullptr || m_c->selection_info()->model_object() == nullptr ||
+        m_triangle_selectors.empty())
+        return;
 
     glsafe(::glEnable(GL_BLEND));
     glsafe(::glEnable(GL_DEPTH_TEST));
@@ -938,20 +947,17 @@ void GLGizmoTextureDisplacement::render_painter_gizmo_impl()
 
 bool GLGizmoTextureDisplacement::on_mouse(const wxMouseEvent &mouse_event)
 {
+    // BambuOrca: painting itself arrives through gizmo_event() in Bambu Studio (see there); this only
+    // drives the seam and adjust-texture modes and records whether they consumed the event.
+    m_last_on_mouse_consumed = false;
+    if (m_c == nullptr || m_c->selection_info() == nullptr || m_c->selection_info()->model_object() == nullptr ||
+        m_triangle_selectors.empty())
+        return false;
     if (m_seam_edit_mode)
-        return on_mouse_seam(mouse_event);
-    if (m_adjust_texture_mode)
-        return on_mouse_adjust_texture(mouse_event);
-
-    const bool handled = GLGizmoPainterBase::on_mouse(mouse_event);
-    // A consumed drag/click is a paint (or erase) event: the base class has already updated the live
-    // TriangleSelector, but nothing is flushed to the model - and so nothing rebuilds - until the
-    // stroke ends. Mark the tint stale so it follows the brush from the first frame instead. Only the
-    // flag is set here; the rebuild is coalesced to once per drawn frame in render_painter_gizmo().
-    if (handled && (mouse_event.Dragging() || mouse_event.LeftDown() || mouse_event.RightDown() ||
-                    mouse_event.LeftUp() || mouse_event.RightUp()))
-        m_paint_overlay_dirty = true;
-    return handled;
+        m_last_on_mouse_consumed = on_mouse_seam(mouse_event);
+    else if (m_adjust_texture_mode)
+        m_last_on_mouse_consumed = on_mouse_adjust_texture(mouse_event);
+    return m_last_on_mouse_consumed;
 }
 
 bool GLGizmoTextureDisplacement::gizmo_event(SLAGizmoEventType action, const Vec2d &mouse_position, bool shift_down, bool alt_down, bool control_down)
@@ -961,7 +967,25 @@ bool GLGizmoTextureDisplacement::gizmo_event(SLAGizmoEventType action, const Vec
         (action == SLAGizmoEventType::MouseWheelUp || action == SLAGizmoEventType::MouseWheelDown))
         return false;
 
-    return GLGizmoPainterBase::gizmo_event(action, mouse_position, shift_down, alt_down, control_down);
+    const bool button_event = action == SLAGizmoEventType::LeftDown || action == SLAGizmoEventType::LeftUp ||
+                              action == SLAGizmoEventType::RightDown || action == SLAGizmoEventType::RightUp ||
+                              action == SLAGizmoEventType::Dragging;
+    // BambuOrca: in seam / adjust mode the click belongs to on_mouse_seam() / on_mouse_adjust_texture(), which
+    // already ran for this event (GLGizmosManager::on_mouse() calls on_mouse() first). It must not also paint.
+    if (m_seam_edit_mode || m_adjust_texture_mode)
+        return button_event && m_last_on_mouse_consumed;
+
+    // No selectors yet (gizmo just opened, nothing selected): nothing to paint into.
+    if (m_triangle_selectors.empty())
+        return false;
+
+    const bool handled = GLGizmoPainterBase::gizmo_event(action, mouse_position, shift_down, alt_down, control_down);
+    // A consumed click/drag is a paint (or erase) event: the live TriangleSelector is updated, but nothing is
+    // flushed to the model until the stroke ends. Mark the tint stale so it follows the brush; the rebuild is
+    // coalesced to once per drawn frame in render_painter_gizmo_impl().
+    if (handled && button_event)
+        m_paint_overlay_dirty = true;
+    return handled;
 }
 
 bool GLGizmoTextureDisplacement::on_mouse_seam(const wxMouseEvent &mouse_event)
@@ -3984,10 +4008,14 @@ void GLGizmoTextureDisplacement::update_model_object()
     bool         updated = false;
     ModelObject *mo      = m_c->selection_info()->model_object();
     int          idx     = -1;
+    if (mo == nullptr)
+        return;
     for (ModelVolume *mv : mo->volumes) {
         if (!mv->is_model_part())
             continue;
         ++idx;
+        if (size_t(idx) >= m_triangle_selectors.size())
+            break;
         FacetsAnnotation &facet = mv->texture_displacement_facet(m_active_layer_slot);
         // See m_selectors_stale: the mask could not be loaded into this selector, so an empty selector
         // here is "failed to load", not "nothing painted", and writing it back would erase the paint.
@@ -4036,6 +4064,8 @@ void GLGizmoTextureDisplacement::update_from_model_object(bool first_update)
 
     const ModelObject *mo = m_c->selection_info()->model_object();
     m_triangle_selectors.clear();
+    if (mo == nullptr)
+        return;
     // The base keeps the last mesh a fill tool hovered, and render_painter_gizmo() reads it as a hover that is
     // still on: a new set of selectors has none.
     m_seed_fill_last_mesh_id = -1;

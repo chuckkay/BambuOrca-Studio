@@ -159,6 +159,9 @@ namespace Slic3r {
                 virtual bool can_export_toolpaths() const = 0;
                 virtual void export_toolpaths_to_obj(const char* filename) const = 0;
                 virtual void set_layers_z_range(const std::array<unsigned int, 2>& layers_z_range) = 0;
+                // BAMBUORCA: layer ids [bottom, top] currently shown by the vertical slider.
+                // LegacyRenderer keeps them in m_layers_z_range; AdvancedRenderer keeps them in its LayerManager.
+                virtual std::array<unsigned int, 2> get_visible_layers_range() const { return m_layers_z_range; }
                 virtual void render(int canvas_width, int canvas_height, int right_margin) = 0;
                 virtual bool is_move_type_visible(EMoveType type) const = 0;
                 virtual void set_move_type_visible(EMoveType type, bool visible) = 0;

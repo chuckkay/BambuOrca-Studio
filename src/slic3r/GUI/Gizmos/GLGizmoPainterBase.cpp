@@ -97,6 +97,8 @@ void GLGizmoPainterBase::render_triangles(const Selection& selection) const
     ScopeGuard guard([shader]() { if (shader) wxGetApp().unbind_shader(); });
 
     const ModelObject *mo      = m_c->selection_info()->model_object();
+    if (mo == nullptr)
+        return;
     int                mesh_id = -1;
     int                volume_id = -1;
     for (const ModelVolume* mv : mo->volumes) {
@@ -105,6 +107,9 @@ void GLGizmoPainterBase::render_triangles(const Selection& selection) const
             continue;
 
         ++mesh_id;
+        // BambuOrca: never index past the selectors (they are rebuilt in data_changed(); a frame can come first).
+        if (mesh_id >= int(m_triangle_selectors.size()))
+            break;
 
         const Transform3d trafo_matrix = get_volume_world_matrix(selection, mo, mv, volume_id);
 

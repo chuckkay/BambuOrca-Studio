@@ -311,6 +311,10 @@ private:
     void update_model_object() override;
     void update_from_model_object(bool first_update) override;
     void on_opening() override {}
+    // BambuOrca: Bambu Studio's GLGizmoPainterBase has no data_changed() of its own (OrcaSlicer's does), so
+    // every Bambu painter forwards it to set_painter_gizmo_data(). Without this the selectors were never
+    // built and the first frame indexed an empty m_triangle_selectors (null dereference on open).
+    void data_changed(bool is_serializing) override;
     void on_shutdown() override;
     PainterGizmoType get_painter_type() const override;
 
@@ -467,6 +471,9 @@ private:
     // the 3D view whose border becomes the projection's edge. Created lazily and owned here; hidden
     // rather than destroyed when closed, so reopening keeps it where the user left it.
     TextureProjectorFrame *m_projector_frame   = nullptr;
+    // BambuOrca: GLGizmosManager ignores on_mouse()'s result and routes clicks/drags through gizmo_event(),
+    // so the seam / adjust handlers' verdict is kept here for gizmo_event() to report.
+    bool                   m_last_on_mouse_consumed = false;
     int                    m_projector_opacity = 140;
     // What the overlay's texture was last built from, so repeated updates don't rebuild the bitmap
     // from unchanged pixels. Same shape as the m_thumbnail_source/m_thumbnail_smoothing pair above.
