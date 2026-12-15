@@ -866,6 +866,12 @@ endif ()
 
 # BAMBUORCA: local plugin engine and the plugins dialog.
 bambuorca_attach_gui_sources()
+# BAMBUORCA: Send with Bambu Connect hand-off (listed here, not in cmake/BambuOrcaPlugins.cmake,
+# whose hash is part of the CI dependency-cache key).
+list(APPEND SLIC3R_GUI_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.cpp
+    ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.hpp
+)
 # BAMBUORCA: fork version constants and the GitHub Releases update check.
 list(APPEND SLIC3R_GUI_SOURCES
     GUI/BambuOrcaVersion.hpp
