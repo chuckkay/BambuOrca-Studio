@@ -2,6 +2,10 @@
 
 ## Updates
 
+### v1.0.2 (Dec 15, 2026)
+- **Send with Bambu Connect:** New **Send with Bambu Connect** choice at the top of the Print button's drop-down (and **File > Export > Send plate with Bambu Connect**). After slicing it saves the plate's sliced file (.gcode.3mf) and opens it in Bambu Lab's free **Bambu Connect** app, which sends it to the printer. Use it because Bambu Lab's network plugin refuses Print / Send from builds Bambu Lab did not sign. Once picked, it stays the main button. If Bambu Connect is not installed, it offers the download page and shows the saved file.
+- **Plugins fixed:** Installed plugins now turn on right away and start again every time the app opens (v1.0.1 never started them). New **Run plugin** button in the Plugins window and a **Run plugin...** menu item run Script plugins. Each plugin row shows whether it is ON or off and what it adds. Texture packs from plugins now show in Texture Displacement. Permission prompts from plugins no longer freeze the load. Local install accepts **.py and .whl** files. Plugins that listen for events now get **New project**, **Project opened**, and **Slicing finished**.
+
 ### v1.0.1 (Dec 12, 2026)
 - **Ripple fuzzy skin style:** Ported OrcaSlicer 2.5.3's **Ripple** noise type (`Ripples per layer`, `Ripple offset`, `Layers between ripple offset`) under **Process > Others > Fuzzy skin** and per-object settings (visible in Simple mode, supporting standard and Arachne walls).
 - **Overhang changes overlay fix:** Fixed the magenta **Overhang changes** preview toggle so modified geometry highlights across all layers instead of only the first layer.
@@ -17,11 +21,15 @@
 
 BambuOrca-Studio is a slicer based on the latest [Bambu Studio](https://github.com/bambulab/BambuStudio), including its Bambu Lab printer support (H3C, H2D, AMS, and the rest of the upstream profiles), with features brought over from [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer) 2.5.3 and custom preview additions:
 
-- **Local Python plugins.** Side-load and manage `.py` plugins from the Plugins menu. Orca Cloud hub login is not included.
+- **Python plugins (OrcaSlicer 2.5 plugin system).** Install `.py` / `.whl` plugins from this PC, or sign in to the **Orca Cloud Plugin Hub** (Google, GitHub, or Apple) and install the plugins you subscribed to. Turn plugins on or off, run Script plugins with **Run plugin**, slicing plugins run by themselves while slicing, and plugin texture packs show in Texture Displacement. OrcaSlicer's plugin web pages, dock panels, and printer-connection plugins are not available (Bambu Studio has no place for them).
 - **Make overhangs printable & overhang preview toggle.** `Quality > Overhangs` can reshape steep overhangs into printable conical material, with a maximum angle and a hole-area limit, plus an **Overhang changes** checkbox in Preview to highlight modified regions in magenta.
 - **Preview checkboxes for Supports and Seams.** Quickly hide or show supports, seams, and overhang changes right from the Preview panel.
 - **Fuzzy skin painting & Ripple style.** Paint where fuzzy skin applies on any model, and choose Orca's **Ripple** noise style alongside the built-in fuzzy skin styles under `Process > Others > Fuzzy skin` (and per object).
 - **Texture Displacement.** Paint areas on a model and apply image-based height maps (knurling, wood grain, brick, etc.) directly to the geometry, preview them in 3D, and bake them into the mesh.
+
+BambuOrca-Studio additions (not from OrcaSlicer):
+
+- **Send with Bambu Connect.** Hands the sliced plate to Bambu Lab's Bambu Connect app with its official `bambu-connect://import-file` link, so you can still print on Bambu Lab printers even though the network plugin blocks Print / Send from unsigned builds.
 
 It runs beside Bambu Studio as a portable app. The window title is **BambuOrca-Studio**, the Windows program is `BambuOrca-Studio.exe`, and settings live in `%APPDATA%\BambuOrcaStudio` (or `~/.config/BambuOrcaStudio` on Linux), not in the Bambu Studio config folder.
 

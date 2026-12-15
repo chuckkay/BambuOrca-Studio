@@ -6,6 +6,9 @@
 #include <atomic>
 #include <functional>
 #include <string>
+#include <vector>
+
+#include <wx/string.h>
 
 class wxButton;
 class wxListBox;
@@ -20,6 +23,12 @@ void initialize_local_plugins();
 void shutdown_local_plugins();
 
 void show_plugins_dialog(wxWindow *parent);
+
+// "Run plugin..." menu: one big button per Script feature of the plugins that are on.
+void show_run_plugin_dialog(wxWindow *parent);
+
+// One big button per label; returns the tapped index or -1.
+int pick_with_big_buttons(wxWindow *parent, const wxString &title, const wxString &prompt, const std::vector<wxString> &labels);
 
 } // namespace bambuorca
 
@@ -48,6 +57,9 @@ private:
     void on_unsubscribe(wxCommandEvent &);
     void on_install(wxCommandEvent &);
     void on_load(wxCommandEvent &);
+    void on_run(wxCommandEvent &);
+    // Loads the plugin behind a wait box that keeps permission prompts working; true when it is on.
+    bool turn_on(const std::string &key, bool show_errors);
     void on_unload(wxCommandEvent &);
     void on_remove(wxCommandEvent &);
 

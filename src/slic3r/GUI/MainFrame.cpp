@@ -46,6 +46,7 @@
 #include "PartPlate.hpp"
 #include "Preferences.hpp"
 #include "bambuorca/gui/BambuOrcaPluginsDialog.hpp"
+#include "bambuorca/gui/BambuConnectHandoff.hpp"
 #include "Widgets/ProgressDialog.hpp"
 #include "BindDialog.hpp"
 #include "../Utils/MacDarkMode.hpp"
@@ -2215,6 +2216,11 @@ wxBoxSizer* MainFrame::create_side_tools()
     m_slice_btn = new SideButton(slice_panel, _L("Slice plate"), "");
     m_slice_option_btn = new SideButton(slice_panel, "", "sidebutton_dropdown", 0, FromDIP(14));
     m_print_btn = new SideButton(print_panel, _L("Print plate"), "");
+    // BAMBUORCA: keep "Send with Bambu Connect" as the main button once it was picked.
+    if (wxGetApp().app_config && wxGetApp().app_config->get("bambuorca_print_choice") == "bambu_connect") {
+        m_print_select = eSendBambuConnect;
+        m_print_btn->SetLabel(_L("Send with Bambu Connect"));
+    }
     m_print_option_btn = new SideButton(print_panel, "", "sidebutton_dropdown", 0, FromDIP(14));
 
     auto slice_sizer = new wxBoxSizer(wxHORIZONTAL);
@@ -2408,6 +2414,8 @@ wxBoxSizer* MainFrame::create_side_tools()
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_MULTI_APP));
             else if (m_print_select == eSendMultiAppAll)
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_MULTI_APP_ALL));
+            else if (m_print_select == eSendBambuConnect)
+                bambuorca::send_plate_with_bambu_connect(this);
             /* else if (m_print_select == ePrintMultiMachine)
                  wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_MULTI_MACHINE));*/
         });
@@ -2514,9 +2522,24 @@ wxBoxSizer* MainFrame::create_side_tools()
                 SideButton* export_all_sliced_file_btn = new SideButton(p, _L("Export all sliced file"), "");
                 export_all_sliced_file_btn->SetCornerRadius(0);
 
+                // BAMBUORCA: Bambu Lab's network plugin rejects unsigned builds, so Print / Send fail
+                // here. Bambu Connect is Bambu Lab's official bridge for third-party slicers.
+                SideButton* bambu_connect_btn = new SideButton(p, _L("Send with Bambu Connect"), "");
+                bambu_connect_btn->SetCornerRadius(0);
+                bambu_connect_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
+                    m_print_btn->SetLabel(_L("Send with Bambu Connect"));
+                    m_print_select = eSendBambuConnect;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "bambu_connect");
+                    m_print_enable = get_enable_print_status();
+                    m_print_btn->Enable(m_print_enable);
+                    this->Layout();
+                    p->Dismiss();
+                    });
+
                 print_plate_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Print plate"));
                     m_print_select = ePrintPlate;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
@@ -2528,6 +2551,7 @@ wxBoxSizer* MainFrame::create_side_tools()
                 print_all_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Print all"));
                     m_print_select = ePrintAll;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
@@ -2537,6 +2561,7 @@ wxBoxSizer* MainFrame::create_side_tools()
                 send_to_printer_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Send"));
                     m_print_select = eSendToPrinter;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
@@ -2548,6 +2573,7 @@ wxBoxSizer* MainFrame::create_side_tools()
                 send_to_printer_all_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Send all"));
                     m_print_select = eSendToPrinterAll;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
@@ -2557,6 +2583,7 @@ wxBoxSizer* MainFrame::create_side_tools()
                 export_sliced_file_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Export plate sliced file"));
                     m_print_select = eExportSlicedFile;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
@@ -2566,12 +2593,14 @@ wxBoxSizer* MainFrame::create_side_tools()
                 export_all_sliced_file_btn->Bind(wxEVT_BUTTON, [this, p](wxCommandEvent&) {
                     m_print_btn->SetLabel(_L("Export all sliced file"));
                     m_print_select = eExportAllSlicedFile;
+                    wxGetApp().app_config->set("bambuorca_print_choice", "");
                     m_print_enable = get_enable_print_status();
                     m_print_btn->Enable(m_print_enable);
                     this->Layout();
                     p->Dismiss();
                     });
 
+                p->append_button(bambu_connect_btn);
                 p->append_button(print_plate_btn);
                 p->append_button(print_all_btn);
                 p->append_button(send_to_printer_btn);
@@ -2748,7 +2777,7 @@ bool MainFrame::get_enable_print_status()
             enable = false;
         enable = enable && !is_all_plates;
     }
-    else if (m_print_select == eExportSlicedFile)
+    else if (m_print_select == eExportSlicedFile || m_print_select == eSendBambuConnect)
     {
         if (!current_plate->is_slice_result_ready_for_export())
         {
@@ -3301,6 +3330,10 @@ void MainFrame::init_menubar_as_editor()
             [this](wxCommandEvent&) { if (m_plater) wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_EXPORT_SLICED_FILE)); }, "menu_export_sliced_file", nullptr,
             [this](){return can_export_gcode(); }, this);
 
+        append_menu_item(export_menu, wxID_ANY, _L("Send plate with Bambu Connect") + dots, _L("Save the sliced plate and open it in Bambu Connect to print"),
+            [this](wxCommandEvent&) { bambuorca::send_plate_with_bambu_connect(this); }, "menu_export_sliced_file", nullptr,
+            [this](){return can_export_gcode(); }, this);
+
         append_menu_item(export_menu, wxID_ANY, _L("Export all plate sliced file") + dots/* + "\tCtrl+G"*/, _L("Export all plate sliced file"),
             [this](wxCommandEvent&) { if (m_plater) wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_EXPORT_ALL_SLICED_FILE)); }, "menu_export_sliced_file", nullptr,
             [this]() {return can_export_all_gcode(); }, this);
@@ -3847,6 +3880,10 @@ void MainFrame::init_menubar_as_editor()
         parent_menu, wxID_ANY, _L("Plugins..."), _L("Side-load and manage local Python plugins"),
         [this](wxCommandEvent &) { bambuorca::show_plugins_dialog(this); },
         "", nullptr, []() { return true; }, this, 2);
+    append_menu_item(
+        parent_menu, wxID_ANY, _L("Run plugin..."), _L("Run a plugin that is turned on"),
+        [this](wxCommandEvent &) { bambuorca::show_run_plugin_dialog(this); },
+        "", nullptr, []() { return true; }, this, 3);
     //parent_menu->Insert(1, preference_item);
 #endif
     // Help menu
@@ -3885,6 +3922,10 @@ void MainFrame::init_menubar_as_editor()
     append_menu_item(
         m_topbar->GetTopMenu(), wxID_ANY, _L("Plugins..."), _L("Side-load and manage local Python plugins"),
         [this](wxCommandEvent &) { bambuorca::show_plugins_dialog(this); },
+        "", nullptr, []() { return true; }, this);
+    append_menu_item(
+        m_topbar->GetTopMenu(), wxID_ANY, _L("Run plugin..."), _L("Run a plugin that is turned on"),
+        [this](wxCommandEvent &) { bambuorca::show_run_plugin_dialog(this); },
         "", nullptr, []() { return true; }, this);
     //m_topbar->AddDropDownMenuItem(preference_item);
     //m_topbar->AddDropDownMenuItem(printer_item);
@@ -4664,7 +4705,15 @@ void MainFrame::on_config_changed(DynamicPrintConfig* config) const
 
 void MainFrame::set_print_button_to_default(PrintSelectType select_type)
 {
-    if (select_type == PrintSelectType::ePrintPlate) {
+    if (select_type == PrintSelectType::ePrintPlate &&
+        wxGetApp().app_config->get("bambuorca_print_choice") == "bambu_connect") {
+        m_print_btn->SetLabel(_L("Send with Bambu Connect"));
+        m_print_select = eSendBambuConnect;
+        if (m_print_enable)
+            m_print_enable = get_enable_print_status();
+        m_print_btn->Enable(m_print_enable);
+        this->Layout();
+    } else if (select_type == PrintSelectType::ePrintPlate) {
         m_print_btn->SetLabel(_L("Print plate"));
         m_print_select = ePrintPlate;
         if (m_print_enable)

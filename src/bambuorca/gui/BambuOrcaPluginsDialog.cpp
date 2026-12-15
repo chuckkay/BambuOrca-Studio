@@ -1,3 +1,5 @@
+// I18N first: it defines _L/_u8L only when wx has not defined _() yet.
+#include "slic3r/GUI/I18N.hpp"
 #include "BambuOrcaPluginsDialog.hpp"
 
 #include <boost/filesystem/path.hpp>
@@ -19,16 +21,178 @@
 #include <wx/statbox.h>
 #include <wx/stattext.h>
 #include <wx/utils.h>
+#include <wx/app.h>
+#include <wx/utils.h>
+#include <wx/window.h>
+
+#include <map>
+#include <set>
+#include <vector>
 
 #if BAMBUORCA_PYTHON_PLUGINS
+#include "slic3r/GUI/GUI_App.hpp"
+#include "slic3r/GUI/NotificationManager.hpp"
+#include "slic3r/GUI/Plater.hpp"
+#include "slic3r/GUI/TextureLibrary.hpp"
 #include "slic3r/plugin/OrcaCloudServiceAgent.hpp"
 #include "slic3r/plugin/PluginManager.hpp"
+#include "slic3r/plugin/host/PluginResourceTextures.hpp"
 #endif
 
 namespace {
 const char *const HUB_URL = "https://cloud.orcaslicer.com/app/plugins/plugin-hub";
 const char *const APP_TITLE = "BambuOrca-Studio";
 }
+
+#if BAMBUORCA_PYTHON_PLUGINS
+namespace {
+
+// Lets queued GUI-thread work run while a modal wait is up. Plugin loads run on a worker that
+// hands permission prompts and load-complete callbacks to the GUI thread with CallAfter; a wait
+// that does not run them stalls the load until it times out.
+void pump_pending_gui_work()
+{
+    if (wxTheApp != nullptr)
+        wxTheApp->ProcessPendingEvents();
+}
+
+bool app_closing()
+{
+    return wxTheApp == nullptr || Slic3r::GUI::wxGetApp().is_closing();
+}
+
+// OrcaSlicer's GUI_App::init_plugin_gui_wiring, limited to what BambuOrca-Studio has: texture packs
+// from Resource Texture plugins show in Texture Displacement's library. Runs once.
+void wire_plugin_gui_once()
+{
+    static bool wired = false;
+    if (wired)
+        return;
+    wired = true;
+
+    Slic3r::PluginManager &manager = Slic3r::PluginManager::instance();
+    manager.subscribe_on_load_callback([](const std::string &plugin_key) {
+        if (app_closing())
+            return;
+        Slic3r::PluginResourceTextures::instance().on_plugin_register(plugin_key);
+        Slic3r::GUI::bump_texture_library_generation();
+    });
+    manager.subscribe_on_unload_callback([](const std::string &plugin_key) {
+        if (app_closing())
+            return;
+        Slic3r::PluginResourceTextures::instance().on_plugin_deregister(plugin_key);
+        Slic3r::GUI::bump_texture_library_generation();
+    });
+    manager.subscribe_on_capability_load_callback([](const Slic3r::PluginCapabilityId &capability) {
+        if (capability.type != Slic3r::PluginCapabilityType::ResourceTexture || app_closing())
+            return;
+        Slic3r::PluginResourceTextures::instance().on_cap_register(capability);
+        Slic3r::GUI::bump_texture_library_generation();
+    });
+    manager.subscribe_on_capability_unload_callback([](const Slic3r::PluginCapabilityId &capability) {
+        if (capability.type != Slic3r::PluginCapabilityType::ResourceTexture || app_closing())
+            return;
+        Slic3r::PluginResourceTextures::instance().on_cap_deregister(capability);
+        Slic3r::GUI::bump_texture_library_generation();
+    });
+    Slic3r::PluginResourceTextures::instance().initial_sweep();
+    Slic3r::GUI::bump_texture_library_generation();
+}
+
+// Starts every installed plugin whose saved state is "on" (installing or turning a plugin on
+// saves that; turning it off saves "off"). OrcaSlicer does this at startup; v1.0.1 never did,
+// so plugins installed fine but nothing ever ran them.
+void load_enabled_plugins()
+{
+    Slic3r::PluginManager &manager = Slic3r::PluginManager::instance();
+    for (const std::string &plugin_key : manager.get_enabled_plugin_keys()) {
+        if (!manager.is_plugin_loaded(plugin_key) && !manager.is_plugin_load_in_progress(plugin_key)) {
+            BOOST_LOG_TRIVIAL(info) << "BambuOrca: auto-loading plugin " << plugin_key;
+            manager.load_plugin(plugin_key, false);
+        }
+    }
+}
+
+std::string plugin_display_name(const std::string &plugin_key)
+{
+    Slic3r::PluginDescriptor descriptor;
+    if (Slic3r::PluginManager::instance().try_get_plugin_descriptor(plugin_key, descriptor) && !descriptor.name.empty())
+        return descriptor.name;
+    return plugin_key;
+}
+
+// "Script: Foo, Bar; Slicing Pipeline: Baz" for a loaded plugin.
+std::string capability_summary(const std::string &plugin_key)
+{
+    std::map<std::string, std::vector<std::string>> by_type;
+    for (const auto &capability :
+         Slic3r::PluginManager::instance().get_plugin_capabilities(plugin_key, Slic3r::PluginCapabilityType::Unknown, false)) {
+        if (capability)
+            by_type[Slic3r::plugin_capability_type_display_name(capability->type())].push_back(capability->name());
+    }
+    std::string out;
+    for (const auto &entry : by_type) {
+        if (!out.empty())
+            out += "; ";
+        out += entry.first + ": ";
+        for (size_t i = 0; i < entry.second.size(); ++i)
+            out += (i ? ", " : "") + entry.second[i];
+    }
+    return out;
+}
+
+void report_script_result(const std::string &title, const Slic3r::ScriptCompletion &completion)
+{
+    if (completion.cancelled || app_closing())
+        return;
+    const Slic3r::ExecutionResult &result = completion.result;
+    const bool failed = !completion.error.empty() || result.status == Slic3r::PluginResult::RecoverableError ||
+                        result.status == Slic3r::PluginResult::FatalError;
+    if (failed) {
+        const std::string why = !completion.error.empty() ? completion.error :
+                                (result.message.empty() ? std::string("The plugin reported an error.") : result.message);
+        wxMessageBox(wxString::FromUTF8(title + " did not finish:\n\n" + why), APP_TITLE, wxOK | wxICON_WARNING);
+        return;
+    }
+    std::string text = title + ": ";
+    if (result.status == Slic3r::PluginResult::Skipped)
+        text += result.message.empty() ? "skipped." : "skipped - " + result.message;
+    else
+        text += result.message.empty() ? "finished." : result.message;
+    Slic3r::GUI::Plater *plater = Slic3r::GUI::wxGetApp().plater();
+    if (plater != nullptr && plater->get_notification_manager() != nullptr)
+        plater->get_notification_manager()->push_notification(text);
+    else
+        wxMessageBox(wxString::FromUTF8(text), APP_TITLE, wxOK | wxICON_INFORMATION);
+}
+
+// Starts a Script capability off the GUI thread (OrcaSlicer's speed-dial action does the same);
+// the outcome arrives later as a notification, or a message box on error.
+void run_script(const std::string &plugin_key, const std::string &capability)
+{
+    const std::string title = plugin_display_name(plugin_key) == capability ? capability :
+                              plugin_display_name(plugin_key) + " - " + capability;
+    BOOST_LOG_TRIVIAL(info) << "BambuOrca: running plugin script " << plugin_key << " / " << capability;
+    const Slic3r::PluginManager::ScriptLaunchResult launch = Slic3r::PluginManager::instance().launch_script_capability(
+        plugin_key, capability, [title](const Slic3r::ScriptCompletion &completion) { report_script_result(title, completion); });
+    if (!launch.launched_async)
+        report_script_result(title, launch.outcome);
+}
+
+// Script capabilities (plugin_key, capability name) that are loaded and turned on.
+std::vector<std::pair<std::string, std::string>> runnable_scripts(const std::string &plugin_key)
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto &capability :
+         Slic3r::PluginManager::instance().get_plugin_capabilities(plugin_key, Slic3r::PluginCapabilityType::Script, true)) {
+        if (capability)
+            out.emplace_back(capability->audit_plugin_key(), capability->name());
+    }
+    return out;
+}
+
+} // namespace
+#endif
 
 namespace bambuorca {
 
@@ -48,8 +212,12 @@ void initialize_local_plugins()
         Slic3r::PluginManager::instance().set_cloud_agent(agent);
         if (agent->load_stored_session())
             Slic3r::PluginManager::instance().set_cloud_user(agent->get_user_id());
-        Slic3r::PluginManager::instance().discover_plugins(/*async=*/true, /*clear=*/false);
-        BOOST_LOG_TRIVIAL(info) << "BambuOrca: Python plugins scanning (Orca Cloud "
+        wire_plugin_gui_once();
+        // Scan synchronously (as OrcaSlicer does) so the saved on/off state is known, then start
+        // every plugin that is on. Presets are already loaded here, which plugin code may read.
+        Slic3r::PluginManager::instance().discover_plugins(/*async=*/false, /*clear=*/true);
+        load_enabled_plugins();
+        BOOST_LOG_TRIVIAL(info) << "BambuOrca: Python plugins scanned and enabled ones started (Orca Cloud "
                                 << (agent->is_user_login() ? "signed in" : "not signed in") << ")";
     } catch (const std::exception &ex) {
         BOOST_LOG_TRIVIAL(error) << "BambuOrca: plugin init failed: " << ex.what();
@@ -76,6 +244,34 @@ void show_plugins_dialog(wxWindow *parent)
     dialog.ShowModal();
 }
 
+void show_run_plugin_dialog(wxWindow *parent)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    const auto scripts = runnable_scripts("");
+    if (scripts.empty()) {
+        wxMessageDialog ask(parent,
+                            "No plugin with a Run button is turned on.\n\n"
+                            "Open Plugins to install one or turn one on. Plugins that change slicing run by "
+                            "themselves when you slice, and texture packs show in Texture Displacement.",
+                            APP_TITLE, wxYES_NO | wxICON_INFORMATION);
+        ask.SetYesNoLabels("Open Plugins", "Close");
+        if (ask.ShowModal() == wxID_YES)
+            show_plugins_dialog(parent);
+        return;
+    }
+    std::vector<wxString> labels;
+    for (const auto &script : scripts) {
+        const std::string plugin = plugin_display_name(script.first);
+        labels.push_back(wxString::FromUTF8(plugin == script.second ? plugin : plugin + " - " + script.second));
+    }
+    const int choice = pick_with_big_buttons(parent, "Run a plugin", "Tap the plugin to run:", labels);
+    if (choice >= 0)
+        run_script(scripts[size_t(choice)].first, scripts[size_t(choice)].second);
+#else
+    wxMessageBox("Python plugins are not compiled into this build.", APP_TITLE, wxOK | wxICON_INFORMATION, parent);
+#endif
+}
+
 } // namespace bambuorca
 
 namespace {
@@ -92,6 +288,36 @@ wxButton *big_button(wxWindow *parent, const wxString &label, const wxString &ti
     return b;
 }
 } // namespace
+
+namespace bambuorca {
+// One big button per choice (touch friendly). Returns the tapped index, or -1 for Close.
+int pick_with_big_buttons(wxWindow *parent, const wxString &title, const wxString &prompt, const std::vector<wxString> &labels)
+{
+    wxDialog dlg(parent, wxID_ANY, title, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    auto *root = new wxBoxSizer(wxVERTICAL);
+    auto *text = new wxStaticText(&dlg, wxID_ANY, prompt);
+    wxFont tf = text->GetFont();
+    tf.SetPointSize(tf.GetPointSize() + 2);
+    text->SetFont(tf);
+    root->Add(text, 0, wxALL, dlg.FromDIP(10));
+    int chosen = -1;
+    for (size_t i = 0; i < labels.size(); ++i) {
+        wxButton *b = big_button(&dlg, labels[i], "");
+        b->SetMinSize(wxSize(dlg.FromDIP(420), dlg.FromDIP(56)));
+        b->Bind(wxEVT_BUTTON, [&dlg, &chosen, i](wxCommandEvent &) {
+            chosen = int(i);
+            dlg.EndModal(wxID_OK);
+        });
+        root->Add(b, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dlg.FromDIP(8));
+    }
+    wxButton *close = big_button(&dlg, "Close", "");
+    close->Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent &) { dlg.EndModal(wxID_CANCEL); });
+    root->Add(close, 0, wxALIGN_RIGHT | wxALL, dlg.FromDIP(10));
+    dlg.SetSizerAndFit(root);
+    dlg.CentreOnParent();
+    return dlg.ShowModal() == wxID_OK ? chosen : -1;
+}
+} // namespace bambuorca
 
 BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     : wxDialog(parent, wxID_ANY, "BambuOrca-Studio plugins", wxDefaultPosition, wxDefaultSize,
@@ -148,13 +374,14 @@ BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     root->Add(cloud_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(8));
 
     auto *buttons = new wxBoxSizer(wxHORIZONTAL);
-    auto *install = big_button(this, "Install local file...", "Installs a .py plugin file from this PC");
-    auto *load    = big_button(this, "Load", "");
-    auto *unload  = big_button(this, "Unload", "");
+    auto *run     = big_button(this, "Run plugin", "Runs the selected plugin (turns it on first if needed)");
+    auto *install = big_button(this, "Install local file...", "Installs a .py or .whl plugin file from this PC and turns it on");
+    auto *load    = big_button(this, "Turn on", "Starts the selected plugin now and every time BambuOrca-Studio opens");
+    auto *unload  = big_button(this, "Turn off", "Stops the selected plugin and keeps it off");
     auto *remove  = big_button(this, "Remove", "Deletes the selected plugin from this PC");
     auto *rescan  = big_button(this, "Rescan", "");
     auto *close   = big_button(this, "Close", "");
-    for (wxButton *b : {install, load, unload, remove, rescan})
+    for (wxButton *b : {run, install, load, unload, remove, rescan})
         buttons->Add(b, 0, wxRIGHT, gap);
     buttons->AddStretchSpacer(1);
     buttons->Add(close, 0);
@@ -169,6 +396,7 @@ BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     m_sync->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_sync, this);
     m_cloud_install->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_cloud_install, this);
     m_unsubscribe->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_unsubscribe, this);
+    run->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_run, this);
     install->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_install, this);
     load->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_load, this);
     unload->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_unload, this);
@@ -202,7 +430,11 @@ bool BambuOrcaPluginsDialog::run_with_wait(const wxString &message, bool can_can
         while (!done) {
             if (!cancel && !wait.Pulse())
                 cancel = true;
-            wxMilliSleep(100);
+#if BAMBUORCA_PYTHON_PLUGINS
+            // A plugin load on the worker may ask for a permission on this thread (CallAfter).
+            pump_pending_gui_work();
+#endif
+            wxMilliSleep(50);
         }
     }
     worker.join();
@@ -284,8 +516,18 @@ void BambuOrcaPluginsDialog::refresh_list()
         } else {
             state = "Local file";
         }
-        if (manager.is_plugin_loaded(row.plugin_key))
-            state += ", loaded";
+        const bool loaded = manager.is_plugin_loaded(row.plugin_key);
+        if (loaded)
+            state += ", ON";
+        else if (row.enabled && row.has_local_package())
+            state += ", on (starting)";
+        else if (row.has_local_package())
+            state += ", off";
+        if (loaded) {
+            const std::string caps = capability_summary(row.plugin_key);
+            if (!caps.empty())
+                state += " - " + caps;
+        }
         if (row.has_error())
             state += ", error: " + row.normalized_error();
         const std::string version = row.installed_version.empty() ? row.version : row.installed_version;
@@ -293,8 +535,10 @@ void BambuOrcaPluginsDialog::refresh_list()
                               wxString::FromUTF8(version) + "   [" + wxString::FromUTF8(state) + "]";
         m_list->Append(line, new wxStringClientData(wxString::FromUTF8(row.plugin_key)));
     }
-    m_status->SetLabel(wxString::Format("%zu plugin(s): %zu from Orca Cloud, %zu local.", rows.size(), cloud_count,
-                                        rows.size() - cloud_count));
+    m_status->SetLabel(wxString::Format("%zu plugin(s): %zu from Orca Cloud, %zu local. Tap a plugin, then Run plugin.\n"
+                                        "Plugins that change slicing run by themselves when you slice; texture packs show "
+                                        "in Texture Displacement.",
+                                        rows.size(), cloud_count, rows.size() - cloud_count));
 #endif
 }
 
@@ -392,6 +636,8 @@ void BambuOrcaPluginsDialog::on_sign_in(int provider)
     }
     Slic3r::PluginManager::instance().set_cloud_user(agent->get_user_id());
     reload(true); // scans this user's installed cloud plugins, then syncs
+    load_enabled_plugins();
+    refresh_list();
 #else
     (void) provider;
 #endif
@@ -446,9 +692,23 @@ void BambuOrcaPluginsDialog::on_cloud_install(wxCommandEvent &)
                       Slic3r::PluginManager &m = Slic3r::PluginManager::instance();
                       ok = installed ? m.update_cloud_plugin(key, error) : m.download_and_install_cloud_plugin(key, "", error);
                   });
-    if (!ok)
+    if (!ok) {
         wxMessageBox(wxString::FromUTF8(error.empty() ? "Install failed." : error), APP_TITLE, wxOK | wxICON_ERROR);
+        reload(true);
+        return;
+    }
     reload(true);
+    // The installed package is rediscovered from _subscribed/<user>; find it by key or cloud UUID.
+    const std::string uuid = row.cloud_uuid();
+    std::string installed_key;
+    for (const auto &d : Slic3r::PluginManager::instance().get_plugin_descriptors(true))
+        if ((d.plugin_key == key || (!uuid.empty() && d.cloud_uuid() == uuid)) && d.has_local_package()) {
+            installed_key = d.plugin_key;
+            break;
+        }
+    if (!installed_key.empty())
+        turn_on(installed_key, true);
+    refresh_list();
 #endif
 }
 
@@ -482,16 +742,23 @@ void BambuOrcaPluginsDialog::on_unsubscribe(wxCommandEvent &)
 void BambuOrcaPluginsDialog::on_install(wxCommandEvent &)
 {
 #if BAMBUORCA_PYTHON_PLUGINS
-    wxFileDialog dialog(this, "Install a local Python plugin", "", "", "Python plugin (*.py)|*.py",
+    wxFileDialog dialog(this, "Install a local Python plugin", "", "", "Python plugin (*.py;*.whl)|*.py;*.whl",
                         wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dialog.ShowModal() != wxID_OK)
         return;
     std::string error;
+    Slic3r::PluginDescriptor installed;
     const bool ok = Slic3r::PluginManager::instance().install_plugin(
-        boost::filesystem::path(dialog.GetPath().ToUTF8().data()), error);
-    if (!ok)
+        boost::filesystem::path(dialog.GetPath().ToUTF8().data()), installed, error);
+    if (!ok) {
         wxMessageBox(wxString::FromUTF8(error.empty() ? "Install failed." : error), APP_TITLE, wxOK | wxICON_ERROR);
+        reload(true);
+        return;
+    }
     reload(true);
+    if (!installed.plugin_key.empty())
+        turn_on(installed.plugin_key, true);
+    refresh_list();
 #else
     wxMessageBox("Python plugins are not compiled into this build.", APP_TITLE, wxOK | wxICON_INFORMATION);
 #endif
@@ -503,12 +770,90 @@ void BambuOrcaPluginsDialog::on_load(wxCommandEvent &)
     const std::string key = selected_key();
     if (key.empty())
         return;
-    Slic3r::PluginManager::instance().load_plugin(key);
-    std::string error;
-    Slic3r::PluginManager::instance().wait_for_plugin_load(key, std::chrono::seconds(30), error);
-    if (!error.empty())
-        wxMessageBox(wxString::FromUTF8(error), APP_TITLE, wxOK | wxICON_WARNING);
+    turn_on(key, true);
     refresh_list();
+#endif
+}
+
+bool BambuOrcaPluginsDialog::turn_on(const std::string &key, bool show_errors)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    Slic3r::PluginManager &manager = Slic3r::PluginManager::instance();
+    if (manager.is_plugin_loaded(key))
+        return true;
+    std::string error;
+    bool        loaded = false;
+    // The load runs on a worker; this wait keeps the window responsive so a permission prompt from
+    // the plugin can appear (v1.0.1 blocked the GUI thread here, so such loads timed out).
+    run_with_wait("Turning on " + wxString::FromUTF8(plugin_display_name(key)) + "...\n"
+                  "The first start can take a minute while it installs what it needs.",
+                  false, [&](const std::atomic_bool &) {
+                      manager.load_plugin(key);
+                      loaded = manager.wait_for_plugin_load(key, std::chrono::minutes(5), error) && manager.is_plugin_loaded(key);
+                  });
+    if (!loaded && show_errors)
+        wxMessageBox(wxString::FromUTF8(plugin_display_name(key) + " did not turn on:\n\n" +
+                                        (error.empty() ? std::string("Unknown error. See the log for details.") : error)),
+                     APP_TITLE, wxOK | wxICON_WARNING);
+    return loaded;
+#else
+    (void) key;
+    (void) show_errors;
+    return false;
+#endif
+}
+
+void BambuOrcaPluginsDialog::on_run(wxCommandEvent &)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    const std::string key = selected_key();
+    if (key.empty()) {
+        wxMessageBox("Tap a plugin in the list first.", APP_TITLE, wxOK | wxICON_INFORMATION);
+        return;
+    }
+    Slic3r::PluginDescriptor row;
+    if (!Slic3r::PluginManager::instance().try_get_plugin_descriptor(key, row) || !row.has_local_package()) {
+        wxMessageBox("This plugin is not installed yet. Tap Install / Update cloud plugin first.", APP_TITLE,
+                     wxOK | wxICON_INFORMATION);
+        return;
+    }
+    if (!turn_on(key, true)) {
+        refresh_list();
+        return;
+    }
+    refresh_list();
+    const auto scripts = runnable_scripts(key);
+    if (scripts.empty()) {
+        std::set<Slic3r::PluginCapabilityType> types;
+        for (const auto &capability :
+             Slic3r::PluginManager::instance().get_plugin_capabilities(key, Slic3r::PluginCapabilityType::Unknown, false))
+            if (capability)
+                types.insert(capability->type());
+        std::string text = plugin_display_name(key) + " is on, but it has nothing to run by hand.\n";
+        if (types.count(Slic3r::PluginCapabilityType::SlicingPipeline))
+            text += "\n- It changes slicing: it runs by itself every time you slice.";
+        if (types.count(Slic3r::PluginCapabilityType::ResourceTexture))
+            text += "\n- It adds texture packs: open Texture Displacement to use them.";
+        if (types.count(Slic3r::PluginCapabilityType::Pages))
+            text += "\n- It adds web pages (tabs). BambuOrca-Studio does not have OrcaSlicer's plugin pages yet, so these do not show.";
+        if (types.count(Slic3r::PluginCapabilityType::PrinterConnection))
+            text += "\n- It adds a printer connection. BambuOrca-Studio uses Bambu Lab's own printer connection, so this does not show.";
+        if (types.empty())
+            text += "\nIt did not register any features.";
+        wxMessageBox(wxString::FromUTF8(text), APP_TITLE, wxOK | wxICON_INFORMATION);
+        return;
+    }
+    size_t index = 0;
+    if (scripts.size() > 1) {
+        std::vector<wxString> labels;
+        for (const auto &script : scripts)
+            labels.push_back(wxString::FromUTF8(script.second));
+        const int choice = bambuorca::pick_with_big_buttons(this, "Run plugin", "Tap what to run:", labels);
+        if (choice < 0)
+            return;
+        index = size_t(choice);
+    }
+    run_script(scripts[index].first, scripts[index].second);
 #endif
 }
 

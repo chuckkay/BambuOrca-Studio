@@ -91,6 +91,8 @@ function(bambuorca_attach_gui_sources)
     set(extra
         ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuOrcaPluginsDialog.cpp
         ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuOrcaPluginsDialog.hpp
+        ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.cpp
+        ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.hpp
     )
     if (BAMBUORCA_PYTHON_PLUGINS)
         file(GLOB_RECURSE plugin_sources CONFIGURE_DEPENDS

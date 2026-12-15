@@ -2,6 +2,7 @@
 #include "UVEditorCanvas.hpp"
 #include "Plater.hpp"
 #include "libslic3r/PerfTrace.hpp"
+#include "libslic3r/LifecycleEvents.hpp"
 #include "DeviceCore/DevNozzleRack.h"
 #include "slic3r/GUI/DeviceCore/DevExtruderSystem.h"
 #include "slic3r/GUI/ExtruderHelpers.hpp"
@@ -17793,6 +17794,17 @@ void Plater::priv::on_process_completed(SlicingProcessCompletedEvent &evt)
     if (!this->background_process.empty())
         this->background_process.get_current_plate()->update_slice_result_valid_state(evt.success());
 
+    // BAMBUORCA: OrcaSlicer plugin lifecycle event (scripts can subscribe to it).
+    {
+        Slic3r::LifecycleEventContext ctx;
+        ctx.id    = std::to_string(this->model.id().id);
+        ctx.index = partplate_list.get_curr_plate_index();
+        ctx.code  = evt.cancelled() ? Slic3r::LifecycleEvtCode::Warn :
+                                      (has_error ? Slic3r::LifecycleEvtCode::Error : Slic3r::LifecycleEvtCode::Ok);
+        ctx.msg   = evt.cancelled() ? std::string("cancelled") : (has_error ? std::string("error") : std::string());
+        Slic3r::fire_lifecycle_event(Slic3r::LifecycleEvent::SlicingJobComplete, ctx);
+    }
+
     // mesh stats per plate + GPU/OpenGL info
     if (!has_error && !evt.cancelled() && evt.success()) {
         track_slice_mesh_stat();
@@ -24884,6 +24896,12 @@ int Plater::new_project(bool skip_confirm, bool silent, const wxString &project_
 
     up_to_date(true, false);
     up_to_date(true, true);
+    if (!silent) {
+        // BAMBUORCA: OrcaSlicer plugin lifecycle event.
+        Slic3r::LifecycleEventContext ctx;
+        ctx.code = Slic3r::LifecycleEvtCode::Ok;
+        Slic3r::fire_lifecycle_event(Slic3r::LifecycleEvent::NewProject, ctx);
+    }
     return wxID_YES;
 }
 
@@ -25178,6 +25196,14 @@ int Plater::load_project(wxString const &filename2,
 
     BOOST_LOG_TRIVIAL(info) << "load project done";
     m_loading_project = false;
+
+    if (!res.empty() && !import_as_model) {
+        // BAMBUORCA: OrcaSlicer plugin lifecycle event.
+        Slic3r::LifecycleEventContext ctx;
+        ctx.name = into_u8(load_restore ? originfile : filename);
+        ctx.code = Slic3r::LifecycleEvtCode::Ok;
+        Slic3r::fire_lifecycle_event(Slic3r::LifecycleEvent::ProjectOpened, ctx);
+    }
 
     // only pop up in 3mf
     if (!import_as_model && !this->m_exported_file && !this->m_only_gcode){

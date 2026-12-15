@@ -92,15 +92,17 @@ What works:
 
 - Embedded CPython 3.12 when dependencies have been built (`dep_python3` → `<dep-root>/libpython`).
 - Discovery and install of local `.py` plugins under the fork config directory `bambuorca_plugins/` (not Orca's `orca_plugins`, and not inside BambuOrca-Studio's config folder).
-- Plugins menu: install a file, load, unload, remove, rescan.
+- Plugins menu: install a file (.py or .whl), turn on (load), turn off (unload), remove, rescan, and Run plugin. A separate "Run plugin..." menu item lists every loaded Script capability.
+- Startup (bambuorca::initialize_local_plugins): synchronous discovery, then every plugin whose install-state sidecar says enabled is loaded (OrcaSlicer GUI_App::on_init_inner does the same). Installing turns the plugin on right away.
+- GUI wiring kept from OrcaSlicer GUI_App::init_plugin_gui_wiring: Resource Texture packs register with PluginResourceTextures so Texture Displacement lists them. Plugin pages, printer agents and the speed dial are Orca-only and not wired.
+- Lifecycle events fired from Plater: NewProject, ProjectOpened, SlicingJobComplete. The other Orca events are not fired yet.
 - Loaded slicing-pipeline plugins run at slice, perimeters, prepare-infill, infill, ironing, support, overhang-for-lift, wipe tower, skirt/brim, and after classic G-code post-process scripts.
 - `orca.host.ui.message`, notifications, and a simple progress dialog.
 
-Orca Cloud hub is disabled. `CloudPluginService` never contacts the network. Subscribe, download, and "open in the hub" report that local side-load is the only install path. `is_signed_in` in `app_info` is always false. Bambu Lab account login, the Bambu network plugin, H3C / H2D / AMS, and device pages are the upstream code.
+Orca Cloud Plugin Hub sign-in was added later (see "Orca Cloud Plugin Hub sign-in" below). `is_signed_in` in `app_info` is still false. Bambu Lab account login, the Bambu network plugin, H3C / H2D / AMS, and device pages are the upstream code.
 
 Not ported, on purpose:
 
-- Orca Cloud catalog, account login, and subscribed-plugin sync.
 - Orca printer-agent plugins (`IPrinterAgent`). Bambu's own network plugin still talks to the printer.
 - HTML plugin windows, dock panels, and extra main-frame pages (`LazyPage` / `WebPanel` do not exist in Bambu Studio). `create_window` and `create_dock_panel` raise `RuntimeError`.
 - Orca's preset "plugins" picker. Every loaded, enabled slicing-pipeline capability runs; there is no per-preset capability checklist.
@@ -234,3 +236,11 @@ Windows resource scripts point their icon at `BambuOrca-Studio.ico` and `Origina
   recoloured to Bambu green with editor metadata stripped; sphere/cube/cylinder reuse Bambu's
   toolbar_modifier_*.svg. Tooltip media live in resources/images/texture_displacement/, the 44 built-in heightmaps
   in resources/textures/displacement/ (installed with the whole resources dir).
+
+## Send with Bambu Connect (v1.0.2)
+
+Bambu Lab's network plugin rejects Print / Send from builds Bambu Lab did not sign. src/bambuorca/gui/BambuConnectHandoff.{hpp,cpp} exports the current plate exactly like "Export plate sliced file" (SaveStrategy Silence | SplitModel | WithGcode | SkipModel) to %TEMP%/BambuOrca-Studio/Bambu Connect/<name>.gcode.3mf (files older than 3 days are removed on the next send) and opens
+
+    bambu-connect://import-file?path=<encodeURIComponent(path)>&name=<encodeURIComponent(name)>&version=1.0.0
+
+as documented at https://wiki.bambulab.com/en/software/third-party-integration. On Windows the path is absolute with forward slashes (C:/...). Bambu Connect is detected by its HKCR\bambu-connect "URL Protocol" registration; when missing the user gets Get Bambu Connect / Show the file buttons. MainFrame: PrintSelectType::eSendBambuConnect, first entry in the Print drop-down for Bambu printers; the choice is remembered in app config key bambuorca_print_choice. File > Export > Send plate with Bambu Connect calls the same function.

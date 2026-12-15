@@ -1799,7 +1799,7 @@ bool PluginManager::subscribe_and_install_cloud_plugin(const std::string& plugin
         return false;
     }
     if (!m_cloud_service.can_fetch_cloud_plugins()) {
-        error = _u8L("Orca Cloud hub is disabled in BambuOrca-Studio. Side-load a local plugin.");
+        error = _u8L("Sign in to Orca Cloud (Plugins window) to install this plugin.");
         return false;
     }
 
@@ -1817,7 +1817,7 @@ bool PluginManager::subscribe_and_install_cloud_plugin(const std::string& plugin
         fetch_plugins_from_cloud();
         found = try_get_plugin_descriptor(plugin_key, descriptor) && descriptor.is_cloud_plugin();
         if (!found) {
-            error = _u8L("Orca Cloud hub is disabled in BambuOrca-Studio. Side-load a local plugin.");
+            error = _u8L("Subscribed cloud plugin was not returned by Orca Cloud.");
             return false;
         }
     }

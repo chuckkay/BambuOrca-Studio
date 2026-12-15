@@ -282,7 +282,8 @@ public:
         eExportAllSlicedFile = 8,
         ePrintMultiMachine   = 9,
         eSendMultiApp        = 10,
-        eSendMultiAppAll     = 11
+        eSendMultiAppAll     = 11,
+        eSendBambuConnect    = 12  // BAMBUORCA: hand the sliced plate to Bambu Connect
     };
 
     void update_layout();
