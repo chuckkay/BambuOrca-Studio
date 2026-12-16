@@ -57,6 +57,9 @@
 #include "Widgets/MultiNozzleSync.hpp"
 #include "DeviceCore/DevManager.h"
 #include "libslic3r/Log.hpp"
+#if BAMBUORCA_PYTHON_PLUGINS
+#include "slic3r/plugin/PluginConfig.hpp" // BAMBUORCA: prune_stale_plugin_overrides
+#endif
 
 #ifdef WIN32
 	#include <commctrl.h>
@@ -1312,7 +1315,7 @@ void Tab::init_options_list()
     for (const std::string& opt_key : m_config->keys())
     {
         if (opt_key == "printable_area" || opt_key == "bed_exclude_area" || opt_key == "compatible_prints" || opt_key == "compatible_printers" || opt_key == "thumbnail_size" ||
-            opt_key == "wrapping_exclude_area" || opt_key == "post_process") {
+            opt_key == "wrapping_exclude_area" || opt_key == "post_process" || opt_key == "slicing_pipeline_plugin") {
             m_options_list.emplace(opt_key, m_opt_status_value);
             continue;
         }
@@ -2118,6 +2121,19 @@ void Tab::on_value_change(const std::string& opt_key, const boost::any& value)
 {
     if (wxGetApp().plater() == nullptr) {
         return;
+    }
+
+    // BAMBUORCA (OrcaSlicer 2.5.4): keep this preset's "plugins" manifest in sync when a plugin picker
+    // changes, and drop plugin config overrides for capabilities it no longer references.
+    if (const ConfigOptionDef* opt_def = m_config->def()->get(opt_key); opt_def && opt_def->is_plugin_backed()) {
+        m_config->update_plugin_manifest();
+#if BAMBUORCA_PYTHON_PLUGINS
+        const std::string overrides_key = Preset::plugin_overrides_key(m_type);
+        if (prune_stale_plugin_overrides(*m_config, overrides_key)) {
+            if (Field* overrides_field = get_field(overrides_key))
+                overrides_field->set_value(boost::any(m_config->opt_string(overrides_key)), false);
+        }
+#endif
     }
 
     const bool is_fff = supports_printer_technology(ptFFF);
@@ -3524,6 +3540,15 @@ void TabPrint::build()
         option.opt.height = 15;
         optgroup->append_single_option_line(option);
         optgroup->m_on_change = [this, optgroup](const t_config_option_key &opt_key, const boost::any &value) { validate_custom_note_cb(this, optgroup, opt_key, value); };
+
+        // BAMBUORCA (OrcaSlicer 2.5.4): Others > Slicing Pipeline Plugin and its plugin configuration.
+        optgroup = page->new_optgroup(L("Slicing Pipeline Plugin"), L"param_gcode", 0);
+        option = optgroup->get_option("slicing_pipeline_plugin");
+        option.opt.full_width = true;
+        optgroup->append_single_option_line(option);
+
+        optgroup = page->new_optgroup(L("Plugin Configuration"), L"param_gcode");
+        optgroup->append_single_option_line("print_plugin_config_overrides");
 
         optgroup = page->new_optgroup(L("Notes"),"note");
         optgroup->label_width = 0;

@@ -876,6 +876,8 @@ list(APPEND SLIC3R_GUI_SOURCES
 # Listed here, not in cmake/BambuOrcaPlugins.cmake, whose hash is part of the CI dependency-cache key.
 list(APPEND SLIC3R_GUI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebHosting.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/BambuOrcaPluginPicker.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/BambuOrcaPluginPicker.hpp
     ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebHosting.hpp
     ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebViewHostDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebViewHostDialog.hpp
@@ -891,6 +893,8 @@ list(APPEND SLIC3R_GUI_SOURCES
 if (BAMBUORCA_PYTHON_PLUGINS)
     list(APPEND SLIC3R_GUI_SOURCES
         ${CMAKE_SOURCE_DIR}/src/slic3r/plugin/host/PluginPages.cpp
+        ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginsConfigDialog.cpp
+        ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginsConfigDialog.hpp
     )
 endif()
 # BAMBUORCA: fork version constants and the GitHub Releases update check.

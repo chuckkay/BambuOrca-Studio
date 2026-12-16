@@ -127,6 +127,9 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "printing_by_object_gcode",
         "filament_end_gcode",
         "post_process",
+        // BAMBUORCA (OrcaSlicer 2.5.4): the derived manifest behind the plugin pickers; on its own it
+        // only affects G-code export. slicing_pipeline_plugin drives any re-slice.
+        "plugins",
         "extruder_clearance_height_to_rod",
         "extruder_clearance_height_to_lid",
         "extruder_clearance_dist_to_rod",
@@ -263,7 +266,9 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
             || opt_key == "wipe_tower_rotation_angle") {
             steps.emplace_back(psSkirtBrim);
         } else if (
-               opt_key == "initial_layer_print_height"
+               opt_key == "slicing_pipeline_plugin"
+            || opt_key == "print_plugin_config_overrides"
+            || opt_key == "initial_layer_print_height"
             || opt_key == "nozzle_diameter"
             || opt_key == "filament_diameter_map"
             || opt_key == "multi_nozzle_diameter_mode"

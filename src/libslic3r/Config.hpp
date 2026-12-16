@@ -2251,6 +2251,10 @@ public:
         // Vector value, but edited as a single string.
         one_string,
         multi_variant,
+        // BAMBUORCA (OrcaSlicer 2.5.4): ordered list of plugin capabilities, picked from the loaded plugins.
+        plugin_picker,
+        // BAMBUORCA (OrcaSlicer 2.5.4): raw JSON string value, edited through a dialog behind a button.
+        plugin_config,
     };
 
 	// Identifier of this option. It is stored here so that it is accessible through the by_serialization_key_ordinal map.
@@ -2669,9 +2673,22 @@ public:
 
     static size_t load_from_gcode_string_legacy(ConfigBase& config, const char* str, ConfigSubstitutionContext& substitutions);
 
+    // BAMBUORCA (OrcaSlicer 2.5.4): rebuild the in-memory "plugins" manifest (the "name;uuid;capability"
+    // references the plugin dispatchers consume) from the plugin-backed options via the registered
+    // resolver. save_to_json() derives the same manifest when a preset is written to disk. No-op
+    // without a resolver (CLI/headless).
+    void update_plugin_manifest();
+    static void set_resolve_capability_fn(std::function<std::string(std::string, std::string)> fn) { resolve_capability_fn = fn; }
+
 private:
     // Set a configuration value from a string.
     bool set_deserialize_raw(const t_config_option_key& opt_key_src, const std::string& value, ConfigSubstitutionContext& substitutions, bool append);
+    void save_plugin_collection(const std::string& opt_key, const ConfigOption* opt, std::vector<std::string>& plugin_refs) const;
+    // The de-duplicated "name;uuid;capability" references derived from this config's plugin-backed
+    // options via the resolver, in order; empty without a resolver.
+    std::vector<std::string> collect_plugin_manifest() const;
+
+    static std::function<std::string(std::string, std::string)> resolve_capability_fn;
 };
 
 // Configuration store with dynamic number of configuration values.

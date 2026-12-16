@@ -17,9 +17,83 @@
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "I18N.hpp"
+#include "BambuOrcaPluginPicker.hpp" // BAMBUORCA: plugin_picker
+#include <boost/log/trivial.hpp>
+#include <algorithm>
+#include "MsgDialog.hpp"
+#if BAMBUORCA_PYTHON_PLUGINS
+#include "slic3r/plugin/PluginManager.hpp"
+#endif
 #include "libslic3r/Log.hpp"
 
 namespace Slic3r { namespace GUI {
+
+// BAMBUORCA (OrcaSlicer 2.5.4 ConfigOptionsGroup::pick_plugin): pick one enabled capability of the
+// option's plugin type. Only the bare capability name is stored; the "name;uuid;capability" manifest
+// is derived from it (ConfigBase::update_plugin_manifest / save_to_json).
+static wxString bambuorca_plugin_label(const ConfigOptionDef& opt, const std::string& name)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    Slic3r::PluginManager& manager = Slic3r::PluginManager::instance();
+    const Slic3r::PluginCapabilityType type = Slic3r::plugin_capability_type_from_string(opt.plugin_type);
+    for (const auto& capability : manager.get_plugin_capabilities("", type, /*only_enabled=*/false)) {
+        if (capability == nullptr || capability->name() != name)
+            continue;
+        Slic3r::PluginDescriptor descriptor;
+        wxString label = from_u8(name);
+        if (manager.try_get_plugin_descriptor(capability->audit_plugin_key(), descriptor) && !descriptor.name.empty())
+            label += from_u8(" \xE2\x80\x94 ") + from_u8(descriptor.name);
+        if (!capability->is_enabled())
+            label += "  (" + _L("plugin turned off") + ")";
+        return label;
+    }
+    return from_u8(name) + "  (" + _L("plugin not installed or not loaded") + ")";
+#else
+    (void)opt;
+    return from_u8(name);
+#endif
+}
+
+static std::string bambuorca_pick_plugin(wxWindow* parent, const ConfigOptionDef& opt)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    Slic3r::PluginManager& manager = Slic3r::PluginManager::instance();
+    const Slic3r::PluginCapabilityType plugin_type = Slic3r::plugin_capability_type_from_string(opt.plugin_type);
+    if (plugin_type == Slic3r::PluginCapabilityType::Unknown) {
+        MessageDialog dlg(parent, _L("This setting specifies an unrecognized plugin capability type: ") + "'" + from_u8(opt.plugin_type) + "'.",
+                          _L("Plugin Selection"), wxOK | wxICON_WARNING);
+        dlg.ShowModal();
+        return {};
+    }
+    std::vector<BambuOrcaPluginPicker::Entry> entries;
+    for (const auto& capability : manager.get_plugin_capabilities(/*plugin_key=*/"", plugin_type, /*only_enabled=*/true)) {
+        if (capability == nullptr)
+            continue;
+        Slic3r::PluginDescriptor descriptor;
+        const wxString package = manager.try_get_plugin_descriptor(capability->audit_plugin_key(), descriptor) && !descriptor.name.empty()
+                                     ? from_u8(descriptor.name) : from_u8(capability->audit_plugin_key());
+        entries.push_back({capability->name(), from_u8(capability->name()), package});
+    }
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    if (entries.empty()) {
+        MessageDialog dlg(parent,
+                          _L("No plugin capabilities of this type are available.\nInstall or turn on one in Plugins first."),
+                          _L("Plugin Selection"), wxOK | wxICON_INFORMATION);
+        dlg.ShowModal();
+        return {};
+    }
+    BambuOrcaPluginPicker dlg(parent, _L("Add plugin"), _L("Tap the plugin to use:"), std::move(entries));
+    if (dlg.ShowModal() != wxID_OK || dlg.selected() == nullptr)
+        return {};
+    BOOST_LOG_TRIVIAL(info) << "Picked plugin capability: " << dlg.selected()->name;
+    return dlg.selected()->name;
+#else
+    MessageDialog dlg(parent, _L("This build has no Python plugin engine."), _L("Plugin Selection"), wxOK | wxICON_INFORMATION);
+    dlg.ShowModal();
+    (void)opt;
+    return {};
+#endif
+}
 
 // BBS: new layout
 constexpr int titleWidth = 20;
@@ -54,6 +128,13 @@ const t_field& OptionsGroup::build_field(const t_config_option_key& id, const Co
         break;
     case ConfigOptionDef::GUIType::one_string:
         m_fields.emplace(id, TextCtrl::Create<TextCtrl>(this->ctrl_parent(), opt, id));
+        break;
+    // BAMBUORCA (OrcaSlicer 2.5.4)
+    case ConfigOptionDef::GUIType::plugin_picker:
+        m_fields.emplace(id, PluginField::Create<PluginField>(this->ctrl_parent(), opt, id));
+        break;
+    case ConfigOptionDef::GUIType::plugin_config:
+        m_fields.emplace(id, PluginConfigField::Create<PluginConfigField>(this->ctrl_parent(), opt, id));
         break;
     case ConfigOptionDef::GUIType::multi_variant: {
         m_fields.emplace(id, MultiVariantTextCtrl::Create<MultiVariantTextCtrl>(this->ctrl_parent(), opt, id));
@@ -119,6 +200,20 @@ const t_field& OptionsGroup::build_field(const t_config_option_key& id, const Co
 		if (!this->m_disabled)
 			this->back_to_sys_value(opt_id);
 	};
+
+    // BAMBUORCA (OrcaSlicer 2.5.4): the plugin picker and the Configure button.
+    if (auto plugin_field = dynamic_cast<PluginField*>(field.get())) {
+        const ConfigOptionDef picker_opt = plugin_field->m_opt;
+        plugin_field->set_selector([this, picker_opt]() -> std::string {
+            if (m_disabled)
+                return {};
+            return bambuorca_pick_plugin(m_parent, picker_opt);
+        });
+        plugin_field->set_namer([picker_opt](const std::string& name) { return bambuorca_plugin_label(picker_opt, name); });
+    }
+    if (auto plugin_config_field = dynamic_cast<PluginConfigField*>(field.get()))
+        if (auto config_group = dynamic_cast<ConfigOptionsGroup*>(this))
+            plugin_config_field->set_preset_type(config_group->config_type());
     if (m_on_out_of_range)
         field->m_on_out_of_range = [this](const t_config_option_key &opt_id, long entered) {
             if (!m_disabled)
@@ -1143,6 +1238,10 @@ boost::any ConfigOptionsGroup::get_config_value(const DynamicPrintConfig& config
             ret = config.option<ConfigOptionStrings>(opt_key2)->values;
             break;
         }
+        if (opt->gui_type == ConfigOptionDef::GUIType::plugin_picker) { // BAMBUORCA
+            ret = config.option<ConfigOptionStrings>(opt_key2)->values;
+            break;
+        }
         if (config.option<ConfigOptionStrings>(opt_key2)->values.empty())
             ret = text_value;
         else if (opt->gui_flags == "serialized") {
@@ -1300,6 +1399,10 @@ boost::any ConfigOptionsGroup::get_config_value2(const DynamicPrintConfig& confi
         break;
     case coStrings:
         if (opt_key == "compatible_printers" || opt_key == "compatible_prints") {
+            ret = config.option<ConfigOptionStrings>(opt_key)->values;
+            break;
+        }
+        if (opt->gui_type == ConfigOptionDef::GUIType::plugin_picker) { // BAMBUORCA
             ret = config.option<ConfigOptionStrings>(opt_key)->values;
             break;
         }

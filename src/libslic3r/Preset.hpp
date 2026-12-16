@@ -320,6 +320,8 @@ public:
     // get string type for iot
     static std::string  get_iot_type_string(Preset::Type type);
     static Preset::Type get_type_from_string(std::string type_str);
+    // BAMBUORCA (OrcaSlicer 2.5.4): the per-type plugin configuration overrides option key.
+    static const char*  plugin_overrides_key(Type type);
     void                load_info(const std::string& file);
     void                save_info(std::string file = "");
     void                remove_files();

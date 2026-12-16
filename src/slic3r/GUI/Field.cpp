@@ -28,6 +28,12 @@
 #include "Widgets/SpinInput.hpp"
 #include "Widgets/ComboBox.hpp"
 #include "Widgets/TextCtrl.h"
+#include "MsgDialog.hpp"
+#include <nlohmann/json.hpp>
+#include <wx/scrolwin.h>
+#if BAMBUORCA_PYTHON_PLUGINS
+#include "PluginsConfigDialog.hpp" // BAMBUORCA
+#endif
 
 #include "../Utils/ColorSpaceConvert.hpp"
 #ifdef __WXGTK3__
@@ -2474,6 +2480,301 @@ void MultiVariantTextCtrl::msw_rescale()
     if (m_parent) {
         m_parent->Layout();
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// BAMBUORCA (OrcaSlicer 2.5.4): plugin picker and plugin configuration fields, touch-sized.
+// ---------------------------------------------------------------------------------------------
+namespace {
+wxButton* bo_big_button(wxWindow* parent, const wxString& label, int width_dip)
+{
+    auto* btn = new wxButton(parent, wxID_ANY, label, wxDefaultPosition, parent->FromDIP(wxSize(width_dip, 44)));
+    btn->SetMinSize(parent->FromDIP(wxSize(width_dip, 44)));
+    btn->SetFont(wxGetApp().normal_font());
+    return btn;
+}
+
+// The stored text as a document, or an empty array when it is absent or unparseable.
+nlohmann::json plugin_overrides_as_json(const std::string& text)
+{
+    if (text.empty())
+        return nlohmann::json::array();
+    return nlohmann::json::parse(text, nullptr, /* allow_exceptions */ false);
+}
+} // namespace
+
+void PluginField::BUILD()
+{
+    auto* panel = new wxPanel(m_parent, wxID_ANY);
+    panel->SetBackgroundColour(m_parent->GetBackgroundColour());
+    m_sizer = new wxBoxSizer(wxVERTICAL);
+    panel->SetSizer(m_sizer);
+    window = panel;
+    if (const auto* def = m_opt.get_default_value<ConfigOptionStrings>())
+        m_values = def->values;
+    m_value = m_values;
+    rebuild_ui();
+    panel->SetToolTip(get_tooltip_text(wxEmptyString));
+}
+
+void PluginField::set_namer(std::function<wxString(const std::string&)> namer)
+{
+    m_namer = std::move(namer);
+    rebuild_ui();
+}
+
+void PluginField::rebuild_ui()
+{
+    if (window == nullptr || m_sizer == nullptr)
+        return;
+    window->Freeze();
+    m_sizer->Clear(true);
+    const int gap = window->FromDIP(6);
+
+    if (m_values.empty()) {
+        auto* empty = new wxStaticText(window, wxID_ANY,
+            _L("No slicing pipeline plugins. Tap \"Add plugin\" to pick one. They run in the order listed."));
+        empty->SetFont(wxGetApp().normal_font());
+        m_sizer->Add(empty, 0, wxALL, gap);
+    }
+
+    for (size_t i = 0; i < m_values.size(); ++i) {
+        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        const wxString shown = m_namer ? m_namer(m_values[i]) : from_u8(m_values[i]);
+        auto* label = new wxStaticText(window, wxID_ANY, wxString::Format("%d.  ", int(i + 1)) + shown);
+        label->SetFont(wxGetApp().bold_font());
+        label->SetMinSize(window->FromDIP(wxSize(220, -1)));
+        row->Add(label, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+
+        if (i > 0) {
+            auto* up = bo_big_button(window, _L("Move up"), 110);
+            up->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { window->CallAfter([this, i]() { on_up_clicked(i); }); });
+            up->Enable(m_enabled);
+            row->Add(up, 0, wxRIGHT, gap);
+        }
+        auto* change = bo_big_button(window, _L("Change"), 110);
+        change->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { window->CallAfter([this, i]() { on_change_clicked(i); }); });
+        change->Enable(m_enabled);
+        row->Add(change, 0, wxRIGHT, gap);
+
+        auto* remove = bo_big_button(window, _L("Remove"), 110);
+        remove->Bind(wxEVT_BUTTON, [this, i](wxCommandEvent&) { window->CallAfter([this, i]() { on_remove_clicked(i); }); });
+        remove->Enable(m_enabled);
+        row->Add(remove, 0);
+
+        m_sizer->Add(row, 0, wxEXPAND | wxALL, gap);
+    }
+
+    auto* add = bo_big_button(window, _L("Add plugin"), 180);
+    add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { window->CallAfter([this]() { on_add_clicked(); }); });
+    add->Enable(m_enabled);
+    m_sizer->Add(add, 0, wxALL, gap);
+
+    wxGetApp().UpdateDarkUIWin(window);
+    window->Thaw();
+    relayout();
+}
+
+void PluginField::relayout()
+{
+    if (window == nullptr)
+        return;
+    window->Layout();
+    window->SetMinSize(window->GetSizer()->GetMinSize());
+    for (wxWindow* w = window->GetParent(); w != nullptr; w = w->GetParent()) {
+        w->Layout();
+        if (auto* scrolled = dynamic_cast<wxScrolledWindow*>(w)) {
+            scrolled->FitInside();
+            break;
+        }
+        if (w->IsTopLevel())
+            break;
+    }
+}
+
+void PluginField::commit()
+{
+    m_value = m_values;
+    rebuild_ui();
+    on_change_field();
+}
+
+void PluginField::on_add_clicked()
+{
+    if (!m_enabled || !m_selector)
+        return;
+    const std::string picked = m_selector();
+    if (picked.empty())
+        return;
+    if (std::find(m_values.begin(), m_values.end(), picked) != m_values.end())
+        return; // already listed; each capability runs once
+    m_values.push_back(picked);
+    commit();
+}
+
+void PluginField::on_change_clicked(size_t index)
+{
+    if (!m_enabled || !m_selector || index >= m_values.size())
+        return;
+    const std::string picked = m_selector();
+    if (picked.empty() || picked == m_values[index])
+        return;
+    if (std::find(m_values.begin(), m_values.end(), picked) != m_values.end())
+        return;
+    m_values[index] = picked;
+    commit();
+}
+
+void PluginField::on_remove_clicked(size_t index)
+{
+    if (!m_enabled || index >= m_values.size())
+        return;
+    m_values.erase(m_values.begin() + index);
+    commit();
+}
+
+void PluginField::on_up_clicked(size_t index)
+{
+    if (!m_enabled || index == 0 || index >= m_values.size())
+        return;
+    std::swap(m_values[index - 1], m_values[index]);
+    commit();
+}
+
+void PluginField::set_value(const boost::any& value, bool change_event)
+{
+    m_disable_change_event = !change_event;
+    std::vector<std::string> values;
+    if (value.type() == typeid(std::vector<std::string>))
+        values = boost::any_cast<std::vector<std::string>>(value);
+    else if (value.type() == typeid(std::string)) {
+        const std::string s = boost::any_cast<std::string>(value);
+        if (!s.empty())
+            values.push_back(s);
+    } else if (value.type() == typeid(wxString)) {
+        const std::string s = into_u8(boost::any_cast<wxString>(value));
+        if (!s.empty())
+            values.push_back(s);
+    }
+    values.erase(std::remove(values.begin(), values.end(), std::string()), values.end());
+    if (values != m_values) {
+        m_values = std::move(values);
+        rebuild_ui();
+    }
+    m_value = m_values;
+    m_disable_change_event = false;
+}
+
+boost::any& PluginField::get_value()
+{
+    m_value = m_values;
+    return m_value;
+}
+
+void PluginField::enable()
+{
+    if (m_enabled)
+        return;
+    m_enabled = true;
+    rebuild_ui();
+}
+
+void PluginField::disable()
+{
+    if (!m_enabled)
+        return;
+    m_enabled = false;
+    rebuild_ui();
+}
+
+void PluginField::msw_rescale()
+{
+    Field::msw_rescale();
+    rebuild_ui();
+}
+
+void PluginConfigField::BUILD()
+{
+    m_button = bo_big_button(m_parent, _L("Configure plugins") + "...", 240);
+    m_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { m_button->CallAfter([this]() { open_dialog(); }); });
+    m_button->SetToolTip(get_tooltip_text(_L("Configure plugins")));
+    window = m_button;
+    if (const ConfigOptionString* def = m_opt.get_default_value<ConfigOptionString>())
+        m_json = def->value;
+    update_button_label();
+    m_value = m_json;
+}
+
+void PluginConfigField::update_button_label()
+{
+    if (m_button == nullptr)
+        return;
+    const nlohmann::json entries = plugin_overrides_as_json(m_json);
+    const size_t         count   = entries.is_array() ? entries.size() : 0;
+    m_button->SetLabel(count == 0 ? _L("Configure plugins") + "..."
+                                  : wxString::Format(_L("Configure plugins (%d set)"), int(count)));
+}
+
+void PluginConfigField::open_dialog()
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    const Preset::Type type = static_cast<Preset::Type>(m_preset_type);
+    if (type != Preset::TYPE_PRINT && type != Preset::TYPE_FILAMENT && type != Preset::TYPE_PRINTER)
+        return;
+    std::string edited;
+    {
+        PluginsConfigDialog dlg(m_button, type, m_json);
+        dlg.ShowModal();
+        edited = dlg.overrides_json();
+    }
+    // Compare semantically, so a serializer round-trip alone never dirties the preset.
+    if (plugin_overrides_as_json(m_json) == plugin_overrides_as_json(edited))
+        return;
+    m_json  = edited;
+    m_value = m_json;
+    update_button_label();
+    on_change_field();
+#else
+    MessageDialog(m_button, _L("This build has no Python plugin engine."), _L("Plugins"), wxOK | wxICON_INFORMATION).ShowModal();
+#endif
+}
+
+void PluginConfigField::set_value(const boost::any& value, bool change_event)
+{
+    m_disable_change_event = !change_event;
+    if (value.type() == typeid(wxString))
+        m_json = into_u8(boost::any_cast<wxString>(value));
+    else if (value.type() == typeid(std::string))
+        m_json = boost::any_cast<std::string>(value);
+    m_value = m_json;
+    update_button_label();
+    m_disable_change_event = false;
+}
+
+boost::any& PluginConfigField::get_value()
+{
+    // std::string, not wxString: change_opt_value any_casts a coString to std::string.
+    m_value = m_json;
+    return m_value;
+}
+
+void PluginConfigField::enable()
+{
+    if (m_button)
+        m_button->Enable();
+}
+
+void PluginConfigField::disable()
+{
+    if (m_button)
+        m_button->Disable();
+}
+
+void PluginConfigField::msw_rescale()
+{
+    Field::msw_rescale();
+    if (m_button)
+        m_button->SetMinSize(m_button->FromDIP(wxSize(240, 44)));
 }
 
 }} // Slic3r

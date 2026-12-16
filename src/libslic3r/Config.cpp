@@ -1582,6 +1582,9 @@ ConfigSubstitutions ConfigBase::load_from_gcode_file(const std::string &file, Fo
 }
 
 //BBS: add json support
+// BAMBUORCA (OrcaSlicer 2.5.4): set by the GUI once plugins are loaded (PluginHooks).
+std::function<std::string(std::string, std::string)> ConfigBase::resolve_capability_fn = nullptr;
+
 void ConfigBase::save_to_json(const std::string &file, const std::string &name, const std::string &from, const std::string &version) const
 {
     json j;
@@ -1629,12 +1632,67 @@ void ConfigBase::save_to_json(const std::string &file, const std::string &name, 
         }
     }
 
+    // BAMBUORCA (OrcaSlicer 2.5.4): serialize the top-level "plugins" manifest. The plugin-backed
+    // options keep bare capability names; the full "name;uuid;capability" references are derived
+    // here. Only with a resolver (GUI); without one leave what the "plugins" option serialized above.
+    if (resolve_capability_fn) {
+        std::vector<std::string> unique_refs = this->collect_plugin_manifest();
+        if (unique_refs.empty())
+            j.erase("plugins");
+        else
+            j["plugins"] = unique_refs;
+    }
+
     boost::nowide::ofstream c;
     c.open(file, std::ios::out | std::ios::trunc);
     c << std::setw(4) << j << std::endl;
     c.close();
 
     BOOST_LOG_TRIVIAL(info) << boost::format("saved config to %1%\n") % PathSanitizer::sanitize(file);
+}
+
+void ConfigBase::save_plugin_collection(const std::string& opt_key, const ConfigOption* opt, std::vector<std::string>& plugin_refs) const
+{
+    if (!resolve_capability_fn)
+        return;
+    const ConfigDef*       def     = this->def();
+    const ConfigOptionDef* opt_def = def ? def->get(opt_key) : nullptr;
+    if (opt_def == nullptr || !opt_def->is_plugin_backed())
+        return;
+    const std::string& type = opt_def->plugin_type;
+
+    const auto append_ref = [&plugin_refs, &type](const std::string& capability_value) {
+        if (capability_value.empty())
+            return;
+        std::string ref = resolve_capability_fn(capability_value, type);
+        if (!ref.empty() && std::find(plugin_refs.begin(), plugin_refs.end(), ref) == plugin_refs.end())
+            plugin_refs.emplace_back(std::move(ref));
+    };
+
+    if (const auto* string_option = dynamic_cast<const ConfigOptionString*>(opt))
+        append_ref(string_option->value);
+    else if (const auto* vector_option = dynamic_cast<const ConfigOptionVectorBase*>(opt))
+        for (const std::string& val : vector_option->vserialize())
+            append_ref(val);
+}
+
+std::vector<std::string> ConfigBase::collect_plugin_manifest() const
+{
+    std::vector<std::string> refs;
+    if (!resolve_capability_fn)
+        return refs;
+    for (const std::string& opt_key : this->keys())
+        if (const ConfigOption* opt = this->option(opt_key))
+            this->save_plugin_collection(opt_key, opt, refs);
+    return refs;
+}
+
+void ConfigBase::update_plugin_manifest()
+{
+    if (!resolve_capability_fn)
+        return;
+    if (auto* manifest = this->option<ConfigOptionStrings>("plugins", true))
+        manifest->values = this->collect_plugin_manifest();
 }
 
 void ConfigBase::save(const std::string &file) const

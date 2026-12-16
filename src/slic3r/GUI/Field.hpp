@@ -547,6 +547,79 @@ public:
 	wxWindow*		getWindow() override { return window; }
 };
 
+// BAMBUORCA (OrcaSlicer 2.5.4 GUIType::plugin_picker): an ordered list of plugin capabilities, shown as
+// big touch rows (Move up / Change / Remove) with an "Add plugin" button. The value is the list of bare
+// capability names; the option group supplies the picker and the display names.
+class PluginField : public Field {
+    using Field::Field;
+public:
+    PluginField(const ConfigOptionDef& opt, const t_config_option_key& id) : Field(opt, id) {}
+    PluginField(wxWindow* parent, const ConfigOptionDef& opt, const t_config_option_key& id) : Field(parent, opt, id) {}
+    ~PluginField() {}
+
+    void BUILD() override;
+
+    // Opens the picker; returns the picked capability name, or "" when nothing was picked.
+    void set_selector(std::function<std::string()> selector) { m_selector = std::move(selector); }
+    // Label shown for a stored capability name.
+    void set_namer(std::function<wxString(const std::string&)> namer);
+
+    void set_value(const boost::any& value, bool change_event = false) override;
+    boost::any& get_value() override;
+
+    void enable() override;
+    void disable() override;
+    wxWindow* getWindow() override { return window; }
+    void msw_rescale() override;
+
+private:
+    void rebuild_ui();
+    void relayout();
+    void commit();
+    void on_add_clicked();
+    void on_change_clicked(size_t index);
+    void on_remove_clicked(size_t index);
+    void on_up_clicked(size_t index);
+
+    wxWindow*                                    window { nullptr };
+    wxBoxSizer*                                  m_sizer { nullptr };
+    std::vector<std::string>                     m_values;
+    std::function<std::string()>                 m_selector;
+    std::function<wxString(const std::string&)>  m_namer;
+    bool                                         m_enabled { true };
+};
+
+// BAMBUORCA (OrcaSlicer 2.5.4 GUIType::plugin_config): a raw JSON document edited through
+// PluginsConfigDialog behind a big "Configure plugins" button.
+class PluginConfigField : public Field {
+    using Field::Field;
+public:
+    PluginConfigField(const ConfigOptionDef& opt, const t_config_option_key& id) : Field(opt, id) {}
+    PluginConfigField(wxWindow* parent, const ConfigOptionDef& opt, const t_config_option_key& id) : Field(parent, opt, id) {}
+    ~PluginConfigField() {}
+
+    void BUILD() override;
+    // Which preset's capabilities the dialog lists (a Preset::Type as int, to keep Preset.hpp out).
+    void set_preset_type(int type) { m_preset_type = type; }
+
+    void set_value(const boost::any& value, bool change_event = false) override;
+    boost::any& get_value() override;
+
+    void enable() override;
+    void disable() override;
+    wxWindow* getWindow() override { return window; }
+    void msw_rescale() override;
+
+private:
+    void open_dialog();
+    void update_button_label();
+
+    wxWindow*   window { nullptr };
+    wxButton*   m_button { nullptr };
+    std::string m_json;
+    int         m_preset_type { -1 };
+};
+
 class SliderCtrl : public Field {
 	using Field::Field;
 public:
