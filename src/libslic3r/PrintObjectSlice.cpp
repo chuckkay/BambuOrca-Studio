@@ -1983,7 +1983,8 @@ static inline void apply_mm_segmentation(PrintObject &print_object, ThrowOnCance
         });
 }
 
-template<typename ThrowOnCancel> void apply_fuzzy_skin_segmentation(PrintObject &print_object, ThrowOnCancel throw_on_cancel)
+// Returns whether any geometry moved to a fuzzy skin region (ORCA 2.5.4).
+template<typename ThrowOnCancel> bool apply_fuzzy_skin_segmentation(PrintObject &print_object, ThrowOnCancel throw_on_cancel)
 {
     // Returns fuzzy skin segmentation based on painting in the fuzzy skin painting gizmo.
     std::vector<std::vector<ExPolygons>> segmentation = fuzzy_skin_segmentation_by_painting(print_object, throw_on_cancel);
@@ -1995,8 +1996,10 @@ template<typename ThrowOnCancel> void apply_fuzzy_skin_segmentation(PrintObject 
         bool       needs_merge{false};
     };
 
+    std::atomic<bool> any_geometry_moved{false};
+
     tbb::parallel_for(tbb::blocked_range<size_t>(0, segmentation.size(), std::max(segmentation.size() / 128, size_t(1))),
-        [&print_object, &segmentation, throw_on_cancel](const tbb::blocked_range<size_t> &range) {
+        [&print_object, &segmentation, &any_geometry_moved, throw_on_cancel](const tbb::blocked_range<size_t> &range) {
         const auto &layer_ranges   = print_object.shared_regions()->layer_ranges;
         auto        it_layer_range = layer_range_first(layer_ranges, print_object.get_layer(int(range.begin()))->slice_z);
 
@@ -2047,6 +2050,7 @@ template<typename ThrowOnCancel> void apply_fuzzy_skin_segmentation(PrintObject 
                     const int  target_region_id = it_fuzzy_skin_region->region->print_object_region_id();
                     ExPolygons stolen           = intersection_ex(parent_layer_region.slices.surfaces, fuzzy_skin_segmentation);
                     if (!stolen.empty()) {
+                        any_geometry_moved.store(true, std::memory_order_relaxed);
                         ByRegion &dst = by_region[target_region_id];
                         if (dst.expolygons.empty()) {
                             dst.expolygons = std::move(stolen);
@@ -2088,6 +2092,8 @@ template<typename ThrowOnCancel> void apply_fuzzy_skin_segmentation(PrintObject 
             }
         }
     }); // end of parallel_for
+
+    return any_geometry_moved.load(std::memory_order_relaxed);
 }
 
 // 涂色对象是整体缩放的，只有实际用到的耗材收缩率全部一致时才能补偿；
@@ -2234,16 +2240,16 @@ void PrintObject::slice_volumes(long long *region_split_ms_out, long long *mm_se
     if (this->model_object()->is_fuzzy_skin_painted()) {
         // If XY Size compensation is also enabled, notify the user that XY Size compensation
         // would not be used because the object has custom fuzzy skin painted.
-        if (m_config.xy_hole_compensation.value != 0.f || m_config.xy_contour_compensation.value != 0.f) {
+        BOOST_LOG_TRIVIAL(debug) << "Slicing volumes - Fuzzy skin segmentation";
+        // ORCA 2.5.4: warn only when painting actually moved geometry to a fuzzy skin region.
+        const bool fuzzy_painting_applies = apply_fuzzy_skin_segmentation(*this, [print]() { print->throw_if_canceled(); });
+        if (fuzzy_painting_applies && (m_config.xy_hole_compensation.value != 0.f || m_config.xy_contour_compensation.value != 0.f)) {
             this->active_step_add_warning(
                 PrintStateBase::WarningLevel::CRITICAL,
                 _u8L("An object has enabled XY Size compensation which will not be used because it is also fuzzy skin painted.\nXY Size "
                      "compensation cannot be combined with fuzzy skin painting.") +
                     "\n" + (_u8L("Object name")) + ": " + this->model_object()->name);
         }
-
-        BOOST_LOG_TRIVIAL(debug) << "Slicing volumes - Fuzzy skin segmentation";
-        apply_fuzzy_skin_segmentation(*this, [print]() { print->throw_if_canceled(); });
     }
 
     InterlockingGenerator::generate_interlocking_structure(this);
