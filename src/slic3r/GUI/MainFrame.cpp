@@ -46,6 +46,9 @@
 #include "PartPlate.hpp"
 #include "Preferences.hpp"
 #include "bambuorca/gui/BambuOrcaPluginsDialog.hpp"
+#if BAMBUORCA_PYTHON_PLUGINS
+#include "slic3r/plugin/host/PluginPages.hpp" // BAMBUORCA: plugin tabs (OrcaSlicer Pages capability)
+#endif
 #include "bambuorca/gui/BambuConnectHandoff.hpp"
 #include "Widgets/ProgressDialog.hpp"
 #include "BindDialog.hpp"
@@ -1241,6 +1244,14 @@ void MainFrame::shutdown()
     // language after a switch.
     ParamTooltip::Shutdown();
 
+#if BAMBUORCA_PYTHON_PLUGINS
+    // BAMBUORCA: plugin tabs and dock panes go before the frame and Plater do (app exit and the
+    // language-switch rebuild), without calling the plugins' on_close.
+    PluginPages::instance().shutdown();
+    if (m_plater != nullptr)
+        m_plater->remove_dock_panes();
+#endif
+
 #ifdef __APPLE__
     if (m_sync_dialog_pending_activate) {
         wxGetApp().Unbind(wxEVT_ACTIVATE_APP, &MainFrame::on_activate_app_show_sync_dialog, this);
@@ -1712,6 +1723,11 @@ void MainFrame::init_tabpanel()
         m_web_device = new DeviceWebPage(m_tabpanel);
         m_tabpanel->AddPage(m_web_device, _L("Filament Manager"), std::string("tab_filament_active"), std::string("tab_filament_active"), false);
     }
+
+#if BAMBUORCA_PYTHON_PLUGINS
+    // BAMBUORCA: one tab per Pages plugin capability, after every built-in tab.
+    PluginPages::instance().initialize(m_tabpanel);
+#endif
 
     if (m_plater) {
         // Skip sync on_config_change here: GUI_App suspends it across MainFrame

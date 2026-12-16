@@ -872,6 +872,27 @@ list(APPEND SLIC3R_GUI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.cpp
     ${CMAKE_SOURCE_DIR}/src/bambuorca/gui/BambuConnectHandoff.hpp
 )
+# BAMBUORCA: OrcaSlicer 2.5.4 plugin UI host (HTML plugin windows, dock panels, plugin pages).
+# Listed here, not in cmake/BambuOrcaPlugins.cmake, whose hash is part of the CI dependency-cache key.
+list(APPEND SLIC3R_GUI_SOURCES
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebHosting.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebHosting.hpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebViewHostDialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/Widgets/WebViewHostDialog.hpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/WebPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/WebPanel.hpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/WebDialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/WebDialog.hpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/DockPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/DockPanel.hpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginProgressDialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginProgressDialog.hpp
+)
+if (BAMBUORCA_PYTHON_PLUGINS)
+    list(APPEND SLIC3R_GUI_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/slic3r/plugin/host/PluginPages.cpp
+    )
+endif()
 # BAMBUORCA: fork version constants and the GitHub Releases update check.
 list(APPEND SLIC3R_GUI_SOURCES
     GUI/BambuOrcaVersion.hpp

@@ -776,6 +776,15 @@ public:
     class UVEditorCanvas* get_uv_editor_canvas();
     // Shows or hides the UV-editor pane. Safe to call repeatedly.
     void show_uv_editor(bool show);
+    // BAMBUORCA (OrcaSlicer 2.5.4): plugin dock panes beside the sidebar. The window must be a child of
+    // the Plater; dock is "left", "right", "bottom" or "float"; size is in DIPs.
+    void add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                       const wxSize& size, std::function<void()> on_close);
+    void remove_dock_pane(wxWindow* window);
+    void show_dock_pane(wxWindow* window, bool show);
+    void remove_dock_panes();
+    bool is_dock_pane_floating(wxWindow* window) const;
+    void float_dock_pane(wxWindow* window, bool floating);
     wxWindow* get_select_machine_dialog();
     bool show_print_queue_dialog(std::shared_ptr<QueuePrintContext> context, std::function<void()> on_opened = {});
 

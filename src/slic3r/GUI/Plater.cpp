@@ -10477,6 +10477,19 @@ public:
         bool is_collapsed{false};
         bool show{false};
     } sidebar_layout;
+    // BAMBUORCA (OrcaSlicer 2.5.4 plugin dock panes): live dock panes. on_close runs when the user
+    // closes one; shown is what the owner asked for.
+    struct DockPane
+    {
+        std::function<void()> on_close;
+        bool                  shown{true};
+    };
+    std::map<wxWindow*, DockPane> m_dock_panes;
+    void add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                       const wxSize& size, std::function<void()> on_close);
+    void remove_dock_pane(wxWindow* window);
+    void show_dock_pane(wxWindow* window, bool show);
+    bool dock_pane_visible(const DockPane& dock_pane, const wxAuiPaneInfo& pane) const;
     // Snapshot of sidebar_layout.is_collapsed captured the moment the user
     std::optional<bool> m_pre_assemble_sidebar_collapsed;
     MainFrame *main_frame;
@@ -11418,6 +11431,18 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
                                                .Hide()
                                                .BestSize(wxSize(40 * wxGetApp().em_unit(), 40 * wxGetApp().em_unit())));
         // Closing the pane with its own X has to reach the gizmo, or its next update would show the pane again.
+        // BAMBUORCA: a plugin dock pane closed from its floating window's close box.
+        q->Bind(wxEVT_AUI_PANE_CLOSE, [this](wxAuiManagerEvent &evt) {
+            const wxAuiPaneInfo* pane = evt.GetPane();
+            auto                 it   = pane != nullptr ? m_dock_panes.find(pane->window) : m_dock_panes.end();
+            if (it != m_dock_panes.end()) {
+                const std::function<void()> on_close = std::move(it->second.on_close);
+                m_dock_panes.erase(it);
+                if (on_close)
+                    on_close();
+            }
+            evt.Skip();
+        });
         q->Bind(wxEVT_AUI_PANE_CLOSE, [this](wxAuiManagerEvent &evt) {
             evt.Skip();
             if (evt.GetPane() != nullptr && evt.GetPane()->window == uv_editor_panel && uv_editor_canvas != nullptr)
@@ -12145,10 +12170,74 @@ void Plater::priv::update_sidebar(bool force_update)
         }
     }
 
+    for (const auto& [window, dock_pane] : m_dock_panes) {
+        wxAuiPaneInfo& pane = m_aui_mgr.GetPane(window);
+        if (pane.IsOk() && pane.IsShown() != dock_pane_visible(dock_pane, pane)) {
+            pane.Show(!pane.IsShown());
+            needs_update = true;
+        }
+    }
+
     if (needs_update) {
         notification_manager->set_sidebar_collapsed(sidebar.IsShown());
         m_aui_mgr.Update();
     }
+}
+
+bool Plater::priv::dock_pane_visible(const DockPane& dock_pane, const wxAuiPaneInfo& pane) const
+{
+    // A floating pane is a top-level window, so it does not hide with the Plater on other tabs.
+    return dock_pane.shown && (!pane.IsFloating() || sidebar_layout.show);
+}
+
+void Plater::priv::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                                 const wxSize& size, std::function<void()> on_close)
+{
+    const wxString base_name   = wxString::FromUTF8(name);
+    wxString       unique_name = base_name;
+    for (int i = 2; m_aui_mgr.GetPane(unique_name).IsOk(); ++i)
+        unique_name = base_name + wxString::Format("#%d", i);
+
+    const wxSize  pixels = q->FromDIP(size);
+    wxAuiPaneInfo info;
+    // BAMBUORCA: no AUI caption (Bambu's caption size is 0 unless the sidebar is floatable); the
+    // DockPanel draws its own big header with Pop out / Dock and Close.
+    info.Name(unique_name).Caption(caption).BestSize(pixels).FloatingSize(pixels).MinSize(q->FromDIP(wxSize(300, 240)))
+        .DestroyOnClose(true).CloseButton(false).Floatable(true).Resizable(true);
+    if (dock == "left")
+        info.Left();
+    else if (dock == "bottom")
+        info.Bottom();
+    else
+        info.Right();
+    if (dock == "float")
+        info.Float();
+
+    const DockPane& dock_pane = m_dock_panes[window] = DockPane{std::move(on_close)};
+    info.Show(dock_pane_visible(dock_pane, info));
+    m_aui_mgr.AddPane(window, info);
+    m_aui_mgr.Update();
+}
+
+void Plater::priv::remove_dock_pane(wxWindow* window)
+{
+    m_dock_panes.erase(window);
+    if (m_aui_mgr.DetachPane(window))
+        m_aui_mgr.Update();
+    window->Destroy();
+}
+
+void Plater::priv::show_dock_pane(wxWindow* window, bool show)
+{
+    const auto     it   = m_dock_panes.find(window);
+    wxAuiPaneInfo& pane = m_aui_mgr.GetPane(window);
+    if (it == m_dock_panes.end() || !pane.IsOk())
+        return;
+    it->second.shown = show;
+    if (pane.IsShown() == dock_pane_visible(it->second, pane))
+        return;
+    pane.Show(!pane.IsShown());
+    m_aui_mgr.Update();
 }
 
 void Plater::priv::reset_window_layout(int width)
@@ -30809,6 +30898,36 @@ GLCanvas3D* Plater::get_assmeble_canvas3D()
 UVEditorCanvas* Plater::get_uv_editor_canvas()
 {
     return p->uv_editor_canvas;
+}
+
+// BAMBUORCA (OrcaSlicer 2.5.4): plugin dock panes.
+void Plater::add_dock_pane(wxWindow* window, const std::string& name, const wxString& caption, const std::string& dock,
+                           const wxSize& size, std::function<void()> on_close)
+{
+    p->add_dock_pane(window, name, caption, dock, size, std::move(on_close));
+}
+void Plater::remove_dock_pane(wxWindow* window) { p->remove_dock_pane(window); }
+void Plater::remove_dock_panes()
+{
+    while (!p->m_dock_panes.empty())
+        p->remove_dock_pane(p->m_dock_panes.begin()->first);
+}
+void Plater::show_dock_pane(wxWindow* window, bool show) { p->show_dock_pane(window, show); }
+bool Plater::is_dock_pane_floating(wxWindow* window) const
+{
+    wxAuiPaneInfo& pane = p->m_aui_mgr.GetPane(window);
+    return pane.IsOk() && pane.IsFloating();
+}
+void Plater::float_dock_pane(wxWindow* window, bool floating)
+{
+    wxAuiPaneInfo& pane = p->m_aui_mgr.GetPane(window);
+    if (!pane.IsOk())
+        return;
+    if (floating)
+        pane.Float();
+    else
+        pane.Dock().Right();
+    p->m_aui_mgr.Update();
 }
 
 void Plater::show_uv_editor(bool show)

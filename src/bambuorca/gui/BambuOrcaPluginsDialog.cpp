@@ -37,6 +37,9 @@
 #include "slic3r/plugin/OrcaCloudServiceAgent.hpp"
 #include "slic3r/plugin/PluginManager.hpp"
 #include "slic3r/plugin/host/PluginResourceTextures.hpp"
+#include "slic3r/plugin/host/PluginHostUi.hpp"
+#include "slic3r/plugin/host/PluginPages.hpp"
+#include "slic3r/GUI/MainFrame.hpp"
 #endif
 
 namespace {
@@ -97,6 +100,42 @@ void wire_plugin_gui_once()
     });
     Slic3r::PluginResourceTextures::instance().initial_sweep();
     Slic3r::GUI::bump_texture_library_generation();
+
+    // OrcaSlicer 2.5.4: a plugin's HTML windows, dock panels and notification callbacks go with it.
+    manager.subscribe_on_unload_callback(Slic3r::PluginHostUi::close_windows_for_plugin);
+    // Plugin tabs (Pages capability) follow their plugin. Callbacks can come from a loader thread.
+    manager.subscribe_on_load_callback([](const std::string &plugin_key) {
+        if (app_closing())
+            return;
+        Slic3r::GUI::wxGetApp().CallAfter([plugin_key]() {
+            if (!app_closing() && Slic3r::GUI::wxGetApp().mainframe != nullptr)
+                Slic3r::PluginPages::instance().on_plugin_register(plugin_key);
+        });
+    });
+    manager.subscribe_on_unload_callback([](const std::string &plugin_key) {
+        if (app_closing())
+            return;
+        Slic3r::GUI::wxGetApp().CallAfter([plugin_key]() {
+            if (!app_closing())
+                Slic3r::PluginPages::instance().on_plugin_deregister(plugin_key);
+        });
+    });
+    manager.subscribe_on_capability_load_callback([](const Slic3r::PluginCapabilityId &capability) {
+        if (capability.type != Slic3r::PluginCapabilityType::Pages || app_closing())
+            return;
+        Slic3r::GUI::wxGetApp().CallAfter([capability]() {
+            if (!app_closing() && Slic3r::GUI::wxGetApp().mainframe != nullptr)
+                Slic3r::PluginPages::instance().on_cap_register(capability);
+        });
+    });
+    manager.subscribe_on_capability_unload_callback([](const Slic3r::PluginCapabilityId &capability) {
+        if (capability.type != Slic3r::PluginCapabilityType::Pages || app_closing())
+            return;
+        Slic3r::GUI::wxGetApp().CallAfter([capability]() {
+            if (!app_closing())
+                Slic3r::PluginPages::instance().on_cap_deregister(capability);
+        });
+    });
 }
 
 // Starts every installed plugin whose saved state is "on" (installing or turning a plugin on
