@@ -21,7 +21,7 @@
 #include <wx/event.h>
 #include "slic3r/plugin/PythonPluginInterface.hpp"
 #include <wx/msgdlg.h>
-#include <wx/busycursor.h>
+#include <wx/utils.h> // wxBusyCursor (this wxWidgets has no wx/busycursor.h)
 #include <nlohmann/json.hpp>
 
 namespace Slic3r { namespace GUI {
