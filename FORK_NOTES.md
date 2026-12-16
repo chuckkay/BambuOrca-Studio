@@ -76,6 +76,8 @@ Not ported from Orca's Overhangs group, because their slicing code is separate a
 
 Source is OrcaSlicer tag `v2.5.3` (`40c05129f566f3aef354ef4f9a6b3761fc678365`), which contains the 2.5.0 plugin system and later fixes. The PRs that landed that system are:
 
+Updated in BambuOrca-Studio 1.0.3 to OrcaSlicer tag v2.5.4: the PythonInterpreter import-error fix, plus the plugin UI host (PluginHostUi, WebDialog, WebPanel, DockPanel, WebViewHostDialog, WebHosting, PluginProgressDialog, PluginsConfigDialog) and the Slicing Pipeline Plugin process option, adapted to Bambu Studio.
+
 | PR | What it is |
 | --- | --- |
 | 14530 | Python plugin engine |
@@ -94,18 +96,18 @@ What works:
 - Discovery and install of local `.py` plugins under the fork config directory `bambuorca_plugins/` (not Orca's `orca_plugins`, and not inside BambuOrca-Studio's config folder).
 - Plugins menu: install a file (.py or .whl), turn on (load), turn off (unload), remove, rescan, and Run plugin. A separate "Run plugin..." menu item lists every loaded Script capability.
 - Startup (bambuorca::initialize_local_plugins): synchronous discovery, then every plugin whose install-state sidecar says enabled is loaded (OrcaSlicer GUI_App::on_init_inner does the same). Installing turns the plugin on right away.
-- GUI wiring kept from OrcaSlicer GUI_App::init_plugin_gui_wiring: Resource Texture packs register with PluginResourceTextures so Texture Displacement lists them. Plugin pages, printer agents and the speed dial are Orca-only and not wired.
+- GUI wiring kept from OrcaSlicer GUI_App::init_plugin_gui_wiring (bambuorca wire_plugin_gui_once): Resource Texture packs register with PluginResourceTextures so Texture Displacement lists them; plugin windows/dock panels close with their plugin (PluginHostUi::close_windows_for_plugin); Pages capabilities get a main tab (PluginPages, appended after the built-in tabs by MainFrame). Printer agents and the speed dial are Orca-only and not wired.
 - Lifecycle events fired from Plater: NewProject, ProjectOpened, SlicingJobComplete. The other Orca events are not fired yet.
-- Loaded slicing-pipeline plugins run at slice, perimeters, prepare-infill, infill, ironing, support, overhang-for-lift, wipe tower, skirt/brim, and after classic G-code post-process scripts.
-- `orca.host.ui.message`, notifications, and a simple progress dialog.
+- Slicing-pipeline plugins listed in the process option `slicing_pipeline_plugin` (Process > Others > Slicing Pipeline Plugin, OrcaSlicer 2.5.4 behavior) run at slice, perimeters, prepare-infill, infill, ironing, support, overhang-for-lift, wipe tower, skirt/brim, and after classic G-code post-process scripts, in list order. The `plugins` manifest ("name;uuid;capability") is derived by ConfigBase::update_plugin_manifest / save_to_json; `print/printer/filament_plugin_config_overrides` hold per-preset plugin config (PluginsConfigDialog). The picker is BambuOrca's own touch UI (PluginField + BambuOrcaPluginPicker) instead of Orca's combo-box dialog.
+- `orca.host.ui` from OrcaSlicer 2.5.4 in full: message, push_notification with hyperlink callback, progress dialogs, create_window (WebDialog), create_dock_panel (DockPanel as a Plater AUI pane, left/right/bottom/float), and the window.orca JS bridge.
+- `orca.host` app API from 2.5.4: plater().is_presets_dirty / inside_snapshot_capture / export_3mf_copy, gl_info, selected_printer (Bambu device list, agent "bbl"), app_info with Orca Cloud is_signed_in and the Bambu network plugin version. network_plugin_error is always empty (Bambu has no load-error record).
 
-Orca Cloud Plugin Hub sign-in was added later (see "Orca Cloud Plugin Hub sign-in" below). `is_signed_in` in `app_info` is still false. Bambu Lab account login, the Bambu network plugin, H3C / H2D / AMS, and device pages are the upstream code.
+Orca Cloud Plugin Hub sign-in was added later (see "Orca Cloud Plugin Hub sign-in" below); `app_info()["is_signed_in"]` reports it. Bambu Lab account login, the Bambu network plugin, H3C / H2D / AMS, and device pages are the upstream code.
 
 Not ported, on purpose:
 
 - Orca printer-agent plugins (`IPrinterAgent`). Bambu's own network plugin still talks to the printer.
-- HTML plugin windows, dock panels, and extra main-frame pages (`LazyPage` / `WebPanel` do not exist in Bambu Studio). `create_window` and `create_dock_panel` raise `RuntimeError`.
-- Orca's preset "plugins" picker. Every loaded, enabled slicing-pipeline capability runs; there is no per-preset capability checklist.
+- Orca local preset bundles (`reload_local_bundle`, `bundle_id`): Bambu Studio has no bundle store.
 - Steps Orca fires but Bambu Studio does not compute: curled-extrusion estimate, Z contouring, path simplify. The Python enum values exist so plugins can name them; they are never called.
 - Resource-texture packs are not wired into Bambu's texture library.
 
