@@ -1,6 +1,8 @@
 #include "libslic3r.h"
 #include "I18N.hpp"
 #include "GCode.hpp"
+#include "LifecycleEvents.hpp" // BAMBUORCA
+#include "Model.hpp"
 #include "Exception.hpp"
 #include "ExtrusionEntity.hpp"
 #include "EdgeGrid.hpp"
@@ -2000,6 +2002,20 @@ BoundingBoxf GCode::first_layer_projection(const Print& print) const
     return bbox;
 }
 
+
+// BAMBUORCA (OrcaSlicer 2.5.4): plugin lifecycle events SliceStarted / GCodeExportStarted /
+// GCodeExportFinished. Bambu Studio has no model name here, so name stays empty and id is the model id.
+static void bambuorca_fire_lifecycle(LifecycleEvent event, const Model& model, LifecycleEvtCode code, const std::string& msg,
+                                     std::function<bool()> canceled)
+{
+    LifecycleEventContext ctx;
+    ctx.id   = std::to_string(model.id().id);
+    ctx.code = code;
+    ctx.msg  = msg;
+    ctx.cancellation_check = std::move(canceled);
+    fire_lifecycle_event(event, ctx);
+}
+
 void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* result, ThumbnailsGeneratorCallback thumbnail_cb)
 {
     PROFILE_CLEAR();
@@ -2021,6 +2037,7 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
     GCodeProcessor::s_IsBBLPrinter = print->is_BBL_Printer();
     m_writer.set_is_bbl_printer(print->is_BBL_Printer());
     print->set_started(psGCodeExport);
+    bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportStarted, print->model(), LifecycleEvtCode::Ok, path, [print]() { return print->canceled(); });
 
     // check if any custom gcode contains keywords used by the gcode processor to
     // produce time estimation and gcode toolpaths
@@ -2061,6 +2078,7 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
             //fs::create_directory(folder);
             BOOST_LOG_TRIVIAL(error) << "the parent path " + PathSanitizer::sanitize(folder) + " is not there!!!" << std::endl;
         }
+        bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, print->model(), LifecycleEvtCode::Error, std::string(path) + "\nCannot open the file for writing.", [print]() { return print->canceled(); });
         throw Slic3r::RuntimeError(std::string("G-code export to ") + PathSanitizer::sanitize(path) + " failed.\nCannot open the file for writing.\n");
     }
 
@@ -2079,11 +2097,12 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
                 (os_error.empty() ? " failed\nIs the disk full?\n"
                                   : " failed: " + os_error + "\nIs the disk full?\n"));
         }
-    } catch (std::exception & /* ex */) {
+    } catch (std::exception & ex) {
         // Rethrow on any exception. std::runtime_exception and CanceledException are expected to be thrown.
         // Close and remove the file.
         file.close();
         boost::nowide::remove(path_tmp.c_str());
+        bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, print->model(), LifecycleEvtCode::Error, std::string(path) + "\n" + ex.what(), [print]() { return print->canceled(); });
         throw;
     }
     file.close();
@@ -2187,6 +2206,7 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
 
     std::error_code ret = rename_file(path_tmp, path);
     if (ret) {
+        bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, print->model(), LifecycleEvtCode::Error, std::string(path) + "\nFailed to rename the output G-code file: " + ret.message(), [print]() { return print->canceled(); });
         throw Slic3r::RuntimeError(
             std::string("Failed to rename the output G-code file from ") + path_tmp_safe + " to " + path_safe + '\n' + "error code " + ret.message() + '\n' +
             "Is " + path_tmp_safe + " locked?" + '\n');
@@ -2202,6 +2222,7 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
             _(L("When the infill pattern is 3D Honeycomb, Honeycomb, or Gyroid, the printer produces significant vibration and noise when printing at high acceleration. It is recommended to reduce the infill acceleration.")),
             PrintStateBase::SlicingInfillHighAccelNoise);
     print->set_done(psGCodeExport);
+    bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, print->model(), LifecycleEvtCode::Ok, path, [print]() { return print->canceled(); });
     //BBS: set enable_label_object
     result->label_object_enabled = m_enable_label_object;
     result->support_material_on_wipe_tower = print->support_material_on_wipe_tower();

@@ -19,6 +19,7 @@
 #include "PrintConfig.hpp"
 #include "FilamentMixer.hpp"
 #include "Model.hpp"
+#include "LifecycleEvents.hpp" // BAMBUORCA
 #include <float.h>
 
 #include <algorithm>
@@ -2169,6 +2170,20 @@ std::map<ObjectID, unsigned int> getObjectExtruderMap(const Print& print) {
 }
 
 // Slicing process, running at a background thread.
+
+// BAMBUORCA (OrcaSlicer 2.5.4): plugin lifecycle events SliceStarted / GCodeExportStarted /
+// GCodeExportFinished. Bambu Studio has no model name here, so name stays empty and id is the model id.
+static void bambuorca_fire_lifecycle(LifecycleEvent event, const Model& model, LifecycleEvtCode code, const std::string& msg,
+                                     std::function<bool()> canceled)
+{
+    LifecycleEventContext ctx;
+    ctx.id   = std::to_string(model.id().id);
+    ctx.code = code;
+    ctx.msg  = msg;
+    ctx.cancellation_check = std::move(canceled);
+    fire_lifecycle_event(event, ctx);
+}
+
 void Print::process(std::unordered_map<std::string, long long>* slice_time, bool use_cache)
 {
     long long start_time = 0, end_time = 0;
@@ -2214,6 +2229,8 @@ void Print::process(std::unordered_map<std::string, long long>* slice_time, bool
         return;
 
     const long long other_begin = slice_time ? Slic3r::Utils::get_current_milliseconds_time_monotonic() : 0;
+
+    bambuorca_fire_lifecycle(LifecycleEvent::SliceStarted, m_model, LifecycleEvtCode::Ok, {}, [this]() { return canceled(); });
 
     for (PrintObject *obj : m_objects)
         obj->clear_shared_object();
@@ -4433,6 +4450,7 @@ void Print::set_gcode_file_invalidated()
 //BBS: add gcode file preload logic
 void Print::export_gcode_from_previous_file(const std::string& file, GCodeProcessorResult* result, ThumbnailsGeneratorCallback thumbnail_cb)
 {
+    bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportStarted, m_model, LifecycleEvtCode::Ok, file, [this]() { return canceled(); });
     try {
         GCodeProcessor processor;
         if (result && result->nozzle_group_result)
@@ -4448,13 +4466,15 @@ void Print::export_gcode_from_previous_file(const std::string& file, GCodeProces
         *result = std::move(processor.extract_result());
         result->filament_change_sequence = filament_seq_loaded;
         result->nozzle_change_sequence = nozzle_seq_loaded;
-    } catch (std::exception & /* ex */) {
+    } catch (std::exception & ex) {
+        bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, m_model, LifecycleEvtCode::Error, file + "\n" + ex.what(), [this]() { return canceled(); });
         BOOST_LOG_TRIVIAL(error) <<  boost::format("found errors when process gcode file %1%") %file.c_str();
         throw Slic3r::RuntimeError(
             std::string("Failed to process the G-code file ") + file + " from previous 3mf\n");
     }
 
     BOOST_LOG_TRIVIAL(info) <<  boost::format("process the G-code file %1% successfully")%file.c_str();
+    bambuorca_fire_lifecycle(LifecycleEvent::GCodeExportFinished, m_model, LifecycleEvtCode::Ok, file, [this]() { return canceled(); });
 }
 
 DynamicConfig PrintStatistics::config() const
