@@ -5266,6 +5266,10 @@ void TabFilament::build()
         option.opt.height = gcode_field_height;// 150;
         optgroup->append_single_option_line(option);
 
+        // BAMBUORCA (OrcaSlicer 2.5.4): per-filament plugin configuration overrides.
+        optgroup = page->new_optgroup(L("Plugin Configuration"), L"param_gcode");
+        optgroup->append_single_option_line("filament_plugin_config_overrides");
+
     page = add_options_page(L("Notes"), "note");
         optgroup = page->new_optgroup(L("Notes"),"note");
         optgroup->label_width = 0;
@@ -5969,6 +5973,18 @@ void TabPrinter::build_fff()
 
     //    build_preset_description_line(optgroup.get());
 #endif
+
+    // BAMBUORCA (OrcaSlicer 2.5.4): per-printer plugin configuration overrides.
+    {
+        PageShp bo_page = nullptr;
+        for (PageShp& pg : m_pages)
+            if (pg->title() == L("Basic information"))
+                bo_page = pg;
+        if (bo_page) {
+            optgroup = bo_page->new_optgroup(L("Plugin Configuration"), L"param_gcode");
+            optgroup->append_single_option_line("printer_plugin_config_overrides");
+        }
+    }
 
     page = add_options_page(L("Notes"),"note");
         optgroup = page->new_optgroup(L("Notes"),"note");

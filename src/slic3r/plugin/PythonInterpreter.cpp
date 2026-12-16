@@ -585,6 +585,19 @@ bool PythonInterpreter::initialize()
         }
         BOOST_LOG_TRIVIAL(debug) << "Python home set successfully";
 
+        // BAMBUORCA: sys.executable is the running app (BambuOrca-Studio.exe), as it is for OrcaSlicer
+        // plugins. Plugins such as PrintPal launch it with model files to import them into the open
+        // window (a second start hands the files to the running instance and exits).
+        {
+            const boost::filesystem::path app_exe = boost::dll::program_location();
+            if (!app_exe.empty()) {
+                status = PyConfig_SetBytesString(&config, &config.executable, app_exe.string().c_str());
+                if (PyStatus_Exception(status))
+                    BOOST_LOG_TRIVIAL(warning) << "Could not set Python sys.executable to " << app_exe.string();
+                status = PyStatus_Ok();
+            }
+        }
+
         // Set program name
         status = PyConfig_SetBytesString(&config, &config.program_name, "OrcaSlicer");
         if (PyStatus_Exception(status)) {

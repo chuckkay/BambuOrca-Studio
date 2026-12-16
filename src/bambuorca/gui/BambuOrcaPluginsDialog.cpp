@@ -39,6 +39,7 @@
 #include "slic3r/plugin/host/PluginResourceTextures.hpp"
 #include "slic3r/plugin/host/PluginHostUi.hpp"
 #include "slic3r/plugin/host/PluginPages.hpp"
+#include "slic3r/GUI/BambuOrcaPluginSettingsDialog.hpp"
 #include "slic3r/GUI/MainFrame.hpp"
 #endif
 
@@ -419,8 +420,9 @@ BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     auto *unload  = big_button(this, "Turn off", "Stops the selected plugin and keeps it off");
     auto *remove  = big_button(this, "Remove", "Deletes the selected plugin from this PC");
     auto *rescan  = big_button(this, "Rescan", "");
+    auto *settings = big_button(this, "Settings...", "Shows and edits the selected plugin's saved settings");
     auto *close   = big_button(this, "Close", "");
-    for (wxButton *b : {run, install, load, unload, remove, rescan})
+    for (wxButton *b : {run, install, load, unload, remove, rescan, settings})
         buttons->Add(b, 0, wxRIGHT, gap);
     buttons->AddStretchSpacer(1);
     buttons->Add(close, 0);
@@ -438,6 +440,7 @@ BambuOrcaPluginsDialog::BambuOrcaPluginsDialog(wxWindow *parent)
     run->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_run, this);
     install->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_install, this);
     load->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_load, this);
+    settings->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_settings, this);
     unload->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_unload, this);
     remove->Bind(wxEVT_BUTTON, &BambuOrcaPluginsDialog::on_remove, this);
     rescan->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { reload(true); });
@@ -893,6 +896,19 @@ void BambuOrcaPluginsDialog::on_run(wxCommandEvent &)
         index = size_t(choice);
     }
     run_script(scripts[index].first, scripts[index].second);
+#endif
+}
+
+void BambuOrcaPluginsDialog::on_settings(wxCommandEvent &)
+{
+#if BAMBUORCA_PYTHON_PLUGINS
+    const std::string key = selected_key();
+    if (key.empty()) {
+        wxMessageBox("Tap a plugin in the list first.", "Plugin settings", wxOK | wxICON_INFORMATION, this);
+        return;
+    }
+    Slic3r::GUI::BambuOrcaPluginSettingsDialog dlg(this, key);
+    dlg.ShowModal();
 #endif
 }
 

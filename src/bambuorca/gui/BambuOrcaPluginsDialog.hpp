@@ -60,6 +60,7 @@ private:
     void on_run(wxCommandEvent &);
     // Loads the plugin behind a wait box that keeps permission prompts working; true when it is on.
     bool turn_on(const std::string &key, bool show_errors);
+    void on_settings(wxCommandEvent &);
     void on_unload(wxCommandEvent &);
     void on_remove(wxCommandEvent &);
 

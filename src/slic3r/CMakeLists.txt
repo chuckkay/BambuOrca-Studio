@@ -895,6 +895,8 @@ if (BAMBUORCA_PYTHON_PLUGINS)
         ${CMAKE_SOURCE_DIR}/src/slic3r/plugin/host/PluginPages.cpp
         ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginsConfigDialog.cpp
         ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/PluginsConfigDialog.hpp
+        ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/BambuOrcaPluginSettingsDialog.cpp
+        ${CMAKE_SOURCE_DIR}/src/slic3r/GUI/BambuOrcaPluginSettingsDialog.hpp
     )
 endif()
 # BAMBUORCA: fork version constants and the GitHub Releases update check.
