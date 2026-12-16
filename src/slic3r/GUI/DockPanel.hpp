@@ -7,6 +7,7 @@
 #include <string>
 
 class wxWindow;
+class wxButton;
 
 namespace Slic3r { namespace GUI {
 
@@ -51,7 +52,7 @@ private:
     // with big Pop out / Dock and Close buttons.
     void build_header(const wxString& title);
     void update_float_button();
-    class wxButton* m_float_btn{nullptr};
+    wxButton* m_float_btn{nullptr};
 
     std::string    m_html;
     bool           m_closing{false};

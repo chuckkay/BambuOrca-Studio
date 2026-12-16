@@ -1,3 +1,4 @@
+#include "I18N.hpp"
 #include "DockPanel.hpp"
 
 #include "GUI_App.hpp"
@@ -14,7 +15,6 @@
 #include <wx/button.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
-#include "I18N.hpp"
 #include <nlohmann/json.hpp>
 
 namespace Slic3r { namespace GUI {
