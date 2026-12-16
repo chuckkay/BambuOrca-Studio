@@ -630,6 +630,8 @@ public:
     //BBS add extra param for exporting 3mf silence
     // BBS: backup
     int export_3mf(const boost::filesystem::path& output_path = boost::filesystem::path(), SaveStrategy strategy = SaveStrategy::Default, int export_plate_idx = -1, Export3mfProgressFn proFn = nullptr);
+    // BAMBUORCA: OrcaSlicer 2.5.4 Plater::export_3mf_copy (orca.host.plater().export_3mf_copy).
+    bool export_3mf_copy(const boost::filesystem::path& output_path);
 
     //BBS
     void publish_project();

@@ -161,6 +161,9 @@ public:
 
         uint8_t get_max_offscreen_msaa() const;
 
+        // BAMBUORCA: OrcaSlicer's GLInfo::is_detected(), for orca.host.gl_info() (no GL call).
+        bool is_detected() const { return m_detected; }
+
         // If formatted for github, plaintext with OpenGL extensions enclosed into <details>.
         // Otherwise HTML formatted for the system info dialog.
         std::string to_string(bool for_github) const;

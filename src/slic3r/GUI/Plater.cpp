@@ -28672,6 +28672,28 @@ void publish(Model &model, SaveStrategy strategy)
 } // namespace
 
 // BBS: backup
+// BAMBUORCA: OrcaSlicer 2.5.4. Write the project, unsaved changes included, as a 3MF copy: the
+// project file name and saved state stay as they are, and no account id is written as the designer.
+bool Plater::export_3mf_copy(const boost::filesystem::path& output_path)
+{
+    Model& model = p->model;
+    // With no design info, export_3mf() writes the signed-in account's user id as the designer; an
+    // empty one keeps it out. export_3mf() also drops design info without a designer name afterwards.
+    const std::shared_ptr<ModelDesignInfo> design_info = model.design_info;
+    if (design_info == nullptr)
+        model.design_info = std::make_shared<ModelDesignInfo>();
+    int ret = -1;
+    try {
+        // The project save's layout, plus Silence so the project file name stays as it is.
+        ret = export_3mf(output_path, SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::Silence);
+    } catch (...) {
+        model.design_info = design_info;
+        throw;
+    }
+    model.design_info = design_info;
+    return ret == 0;
+}
+
 int Plater::export_3mf(const boost::filesystem::path& output_path, SaveStrategy strategy, int export_plate_idx, Export3mfProgressFn proFn)
 {
     int ret = 0;
