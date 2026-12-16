@@ -7,6 +7,12 @@
 
 #include "WebViewWatcher.hpp"
 
+#include <wx/event.h>
+
+// BAMBUORCA: declare the event before Widgets/WebView.cpp defines it. Without an earlier extern
+// declaration a namespace-scope const has internal linkage on MSVC, so other files cannot link to it.
+wxDECLARE_EVENT(EVT_WEBVIEW_RECREATED, wxCommandEvent);
+
 class WebView
 {
 public:
