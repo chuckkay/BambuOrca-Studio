@@ -14,10 +14,27 @@
 - **Send with Bambu Connect:** New **Send with Bambu Connect** choice at the top of the Print button's drop-down (and **File > Export > Send plate with Bambu Connect**). After slicing it saves the plate's sliced file (.gcode.3mf) and opens it in Bambu Lab's free **Bambu Connect** app, which sends it to the printer. Use it because Bambu Lab's network plugin refuses Print / Send from builds Bambu Lab did not sign. Once picked, it stays the main button. If Bambu Connect is not installed, it offers the download page and shows the saved file.
 - **Plugins fixed:** Installed plugins now turn on right away and start again every time the app opens (v1.0.1 never started them). New **Run plugin** button in the Plugins window and a **Run plugin...** menu item run Script plugins. Each plugin row shows whether it is ON or off and what it adds. Texture packs from plugins now show in Texture Displacement. Permission prompts from plugins no longer freeze the load. Local install accepts **.py and .whl** files. Plugins that listen for events now get **New project**, **Project opened**, and **Slicing finished**.
 
+<<<<<<< HEAD
 ### v1.0.1 (Dec 12, 2026)
 - **Ripple fuzzy skin style:** Ported OrcaSlicer 2.5.3's **Ripple** noise type (`Ripples per layer`, `Ripple offset`, `Layers between ripple offset`) under **Process > Others > Fuzzy skin** and per-object settings (visible in Simple mode, supporting standard and Arachne walls).
 - **Overhang changes overlay fix:** Fixed the magenta **Overhang changes** preview toggle so modified geometry highlights across all layers instead of only the first layer.
 - **Texture Displacement fix:** Fixed the startup crash when opening Texture Displacement and separated seam-edit/adjust clicks from brush painting.
+=======
+> [!NOTE]
+> For an update on the availability of previous Bambu Studio releases, please see our [official announcement](https://github.com/bambulab/BambuStudio/issues/13814).
+
+# What are Bambu Studio's main features?
+Key features are:
+- Basic slicing features & GCode viewer
+- Multiple plates management
+- Remote control & monitoring
+- Auto-arrange objects
+- Auto-orient objects
+- Hybrid/Tree/Normal support types, Customized support
+- multi-material printing and rich painting tools
+- multi-platform (Win/Mac/Linux) support
+- Global/Object/Part level slicing parameters
+>>>>>>> 9d78c04efd9d0bb9354c1b7ee547a291c5d9f50e
 
 ### v1.0.0 (Dec 12, 2026)
 - **Texture Displacement:** Ported OrcaSlicer 2.5.3's surface texture displacement tool to paint regions, preview image-based height maps, and bake them into the mesh.
